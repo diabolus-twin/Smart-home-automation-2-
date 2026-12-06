@@ -1,0 +1,314 @@
+{
+  "$defs": {
+    "ApplianceSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "appliance_id": {
+          "title": "Appliance Id",
+          "type": "integer"
+        },
+        "channel": {
+          "title": "Channel",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "reported_state": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reported State"
+        },
+        "reported_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reported At"
+        },
+        "requested_state": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Requested State"
+        },
+        "pending_command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pending Command Id"
+        }
+      },
+      "required": [
+        "appliance_id",
+        "channel",
+        "name",
+        "reported_state",
+        "reported_at",
+        "requested_state",
+        "pending_command_id"
+      ],
+      "title": "ApplianceSnapshot",
+      "type": "object"
+    },
+    "EnergyReadings": {
+      "additionalProperties": false,
+      "properties": {
+        "voltage_v": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Voltage V"
+        },
+        "current_a": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Current A"
+        },
+        "power_w": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Power W"
+        },
+        "energy_kwh": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Energy Kwh"
+        }
+      },
+      "required": [
+        "voltage_v",
+        "current_a",
+        "power_w",
+        "energy_kwh"
+      ],
+      "title": "EnergyReadings",
+      "type": "object"
+    },
+    "EnvironmentReadings": {
+      "additionalProperties": false,
+      "properties": {
+        "temperature_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature C"
+        },
+        "humidity_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Humidity Pct"
+        },
+        "pressure_hpa": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pressure Hpa"
+        },
+        "motion": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Motion"
+        },
+        "door_open": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Door Open"
+        }
+      },
+      "required": [
+        "temperature_c",
+        "humidity_pct",
+        "pressure_hpa",
+        "motion",
+        "door_open"
+      ],
+      "title": "EnvironmentReadings",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "reading_id": {
+      "title": "Reading Id",
+      "type": "string"
+    },
+    "device_id": {
+      "title": "Device Id",
+      "type": "string"
+    },
+    "room_id": {
+      "title": "Room Id",
+      "type": "string"
+    },
+    "measured_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Measured At"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "effective_at": {
+      "format": "date-time",
+      "title": "Effective At",
+      "type": "string"
+    },
+    "clock_status": {
+      "enum": [
+        "reliable",
+        "unreliable"
+      ],
+      "title": "Clock Status",
+      "type": "string"
+    },
+    "timestamp_basis": {
+      "enum": [
+        "device",
+        "backend_receipt"
+      ],
+      "title": "Timestamp Basis",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "hardware",
+        "simulation",
+        "mock",
+        "unknown"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "readings": {
+      "$ref": "#/$defs/EnvironmentReadings"
+    },
+    "energy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EnergyReadings"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "appliances": {
+      "items": {
+        "$ref": "#/$defs/ApplianceSnapshot"
+      },
+      "title": "Appliances",
+      "type": "array"
+    }
+  },
+  "required": [
+    "snapshot_id",
+    "reading_id",
+    "device_id",
+    "room_id",
+    "measured_at",
+    "received_at",
+    "effective_at",
+    "clock_status",
+    "timestamp_basis",
+    "source",
+    "readings",
+    "energy",
+    "appliances"
+  ],
+  "title": "SensorSnapshot",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

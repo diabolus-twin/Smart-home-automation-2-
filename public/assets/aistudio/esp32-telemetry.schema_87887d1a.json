@@ -1,0 +1,221 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "sample_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Sample Id",
+      "type": "string"
+    },
+    "measured_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Measured At"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "device_id": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Device Id"
+    },
+    "room_id": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Room Id"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "enum": [
+            "hardware",
+            "simulation",
+            "mock"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source"
+    },
+    "clock_status": {
+      "default": "reliable",
+      "enum": [
+        "reliable",
+        "unreliable"
+      ],
+      "title": "Clock Status",
+      "type": "string"
+    },
+    "temperature_c": {
+      "anyOf": [
+        {
+          "maximum": 85,
+          "minimum": -40,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Temperature C"
+    },
+    "humidity_pct": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Humidity Pct"
+    },
+    "pressure_hpa": {
+      "anyOf": [
+        {
+          "maximum": 1100,
+          "minimum": 300,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pressure Hpa"
+    },
+    "voltage_v": {
+      "anyOf": [
+        {
+          "maximum": 300,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Voltage V"
+    },
+    "current_a": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Current A"
+    },
+    "power_w": {
+      "anyOf": [
+        {
+          "maximum": 30000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Power W"
+    },
+    "energy_kwh": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Energy Kwh"
+    },
+    "motion": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Motion"
+    },
+    "door_open": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Door Open"
+    },
+    "relay_states": {
+      "items": {
+        "type": "boolean"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "title": "Relay States",
+      "type": "array"
+    }
+  },
+  "required": [
+    "sample_id",
+    "relay_states"
+  ],
+  "title": "Telemetry",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

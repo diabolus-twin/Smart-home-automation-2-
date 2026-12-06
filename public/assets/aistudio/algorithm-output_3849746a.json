@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "snapshot_id": "snapshot-uuid",
+  "actions": [
+    {
+      "appliance_id": 2,
+      "action": "ON",
+      "reason": "MOCK ONLY: temperature at or above 28 C"
+    }
+  ]
+}

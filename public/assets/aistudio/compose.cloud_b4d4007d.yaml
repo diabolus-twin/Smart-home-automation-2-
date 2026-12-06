@@ -1,0 +1,19 @@
+# Use with: docker compose -f compose.yaml -f compose.cloud.yaml up -d --build
+services:
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to your public hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - backend
+volumes:
+  caddy-data:
+  caddy-config:

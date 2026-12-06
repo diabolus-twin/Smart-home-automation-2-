@@ -1,0 +1,7 @@
+# Docker Compose automatically reads .env. Local Python uses process environment variables.
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+# For cloud deployment only:
+DOMAIN=home.example.com
+# disabled by default; mock is permitted only for simulation/mock controllers.
+AUTOMATION_ADAPTER=disabled
+AUTOMATION_TIMEOUT_SECONDS=5

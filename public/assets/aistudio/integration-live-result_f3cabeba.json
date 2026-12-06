@@ -1,0 +1,13 @@
+{
+  "result": "PASS",
+  "transport": "real loopback HTTP",
+  "adapter": "mock subprocess",
+  "reading_receipt": "stored",
+  "duplicate_reading": "same snapshot, one decision",
+  "algorithm_status": "completed",
+  "command_status": "acknowledged",
+  "app_reported_fan_state": true,
+  "updated_snapshot_state": true,
+  "actual_hardware_tested": false,
+  "teammate_app_tested": false
+}

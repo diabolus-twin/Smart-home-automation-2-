@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "ProposedAction": {
+      "additionalProperties": false,
+      "properties": {
+        "appliance_id": {
+          "exclusiveMinimum": 0,
+          "title": "Appliance Id",
+          "type": "integer"
+        },
+        "action": {
+          "enum": [
+            "ON",
+            "OFF"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "appliance_id",
+        "action"
+      ],
+      "title": "ProposedAction",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "actions": {
+      "items": {
+        "$ref": "#/$defs/ProposedAction"
+      },
+      "maxItems": 4,
+      "title": "Actions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "actions"
+  ],
+  "title": "AlgorithmOutput",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

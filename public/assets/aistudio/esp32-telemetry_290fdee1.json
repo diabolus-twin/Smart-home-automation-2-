@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "device_id": "controller-uuid",
+  "room_id": "living-room",
+  "sample_id": "boot-uuid-000042",
+  "measured_at": "2026-12-06T10:00:00Z",
+  "clock_status": "reliable",
+  "source": "simulation",
+  "temperature_c": 30,
+  "humidity_pct": 55,
+  "pressure_hpa": 1013,
+  "motion": true,
+  "door_open": false,
+  "relay_states": [
+    false,
+    false,
+    false,
+    false
+  ]
+}

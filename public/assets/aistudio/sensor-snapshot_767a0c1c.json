@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "snapshot_id": "snapshot-uuid",
+  "reading_id": "boot-uuid-000042",
+  "device_id": "controller-uuid",
+  "room_id": "living-room",
+  "measured_at": "2026-12-06T10:00:00Z",
+  "received_at": "2026-12-06T10:00:00.100000Z",
+  "effective_at": "2026-12-06T10:00:00Z",
+  "clock_status": "reliable",
+  "timestamp_basis": "device",
+  "source": "simulation",
+  "readings": {
+    "temperature_c": 30,
+    "humidity_pct": 55,
+    "pressure_hpa": 1013,
+    "motion": true,
+    "door_open": false
+  },
+  "energy": null,
+  "appliances": [
+    {
+      "appliance_id": 1,
+      "channel": 1,
+      "name": "Light",
+      "reported_state": false,
+      "reported_at": "2026-12-06T10:00:00Z",
+      "requested_state": null,
+      "pending_command_id": null
+    },
+    {
+      "appliance_id": 2,
+      "channel": 2,
+      "name": "Fan",
+      "reported_state": false,
+      "reported_at": "2026-12-06T10:00:00Z",
+      "requested_state": null,
+      "pending_command_id": null
+    },
+    {
+      "appliance_id": 3,
+      "channel": 3,
+      "name": "Porch",
+      "reported_state": false,
+      "reported_at": "2026-12-06T10:00:00Z",
+      "requested_state": null,
+      "pending_command_id": null
+    },
+    {
+      "appliance_id": 4,
+      "channel": 4,
+      "name": "Aux",
+      "reported_state": false,
+      "reported_at": "2026-12-06T10:00:00Z",
+      "requested_state": null,
+      "pending_command_id": null
+    }
+  ]
+}

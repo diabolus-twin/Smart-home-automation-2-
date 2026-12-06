@@ -1,0 +1,6 @@
+{
+  "name": "AuraHome — Smart Home Automation & Energy Monitor",
+  "description": "Multidisciplinary Smart Home Automation control interface for ESP32-WROOM-32, BME280, PIR, MC-38, 4-channel relay control, PZEM-004T energy analytics, and replaceable algorithm automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
