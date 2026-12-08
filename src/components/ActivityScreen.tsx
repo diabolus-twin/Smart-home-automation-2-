@@ -133,9 +133,9 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-slate-400 mb-1">
-              <span>Endpoints: `GET /api/events` & `GET /api/commands`</span>
+              <span>Event & Command Timeline</span>
               <span aria-hidden="true">·</span>
-              <span>Append-Only Audit Log</span>
+              <span>Real-Time Audit Log</span>
             </div>
             <h1 className="font-display text-2xl font-bold text-stone-900 dark:text-white">
               Activity History, Command Audit & Alerts
@@ -143,7 +143,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({
           </div>
 
           {/* Interactive Filter Tabs */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center p-1 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200 dark:border-slate-800 text-xs">
               {(
                 [
@@ -179,12 +179,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({
           </div>
         </div>
 
-        {/* Backend Alert Model Note */}
-        <div className="mt-4 pt-3 border-t border-stone-200/70 dark:border-slate-800 text-xs text-stone-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            Hardware events (`motion`, `door_open`, `safety_trip`, `device_error`, `meter_reset`) are append-only SQLite audit rows (`app/storage.py`).
-          </span>
-          {activeAlerts.length > 0 && (
+        {activeAlerts.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-stone-200/70 dark:border-slate-800 text-xs flex items-center justify-end">
             <button
               type="button"
               onClick={() =>
@@ -194,8 +190,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({
             >
               Mark {activeAlerts.length} alert(s) reviewed in session
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
 
       {/* Activity Table */}

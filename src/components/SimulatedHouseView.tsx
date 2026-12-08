@@ -89,6 +89,49 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
   const voltageV = snapshot?.energy?.voltage_v ?? 230.0;
   const isControllerOnline = Boolean(device?.online);
 
+  const tempMaintenanceEnabled = automation?.rules?.temp_maintenance_enabled ?? true;
+  const targetTempC = automation?.rules?.target_temperature_c ?? 24.0;
+  const tempToleranceC = automation?.rules?.temp_tolerance_c ?? 0.8;
+  const thermalSimEnabled = simulator?.thermal_simulation_enabled ?? true;
+  const ambientTempC = simulator?.ambient_temperature_c ?? 31.5;
+  const acCooldownRem = simulator?.channel_cooldown_remaining_s?.[4] ?? 0;
+  const fanCooldownRem = simulator?.channel_cooldown_remaining_s?.[1] ?? 0;
+  const thermalRate =
+    simulator?.thermal_rate_c_per_tick ??
+    (thermalSimEnabled
+      ? isAcOn && isFanOn
+        ? -0.08
+        : isAcOn
+          ? -0.06
+          : isFanOn && tempC > 25.8
+            ? -0.045
+            : tempC < ambientTempC - 0.15
+              ? isFanOn
+                ? 0.024
+                : 0.038
+              : 0
+      : 0);
+  const acCutOffC = Number(targetTempC.toFixed(1));
+  const withinTargetBand = Math.abs(tempC - targetTempC) <= tempToleranceC;
+  const isHighTempDemand = tempC > targetTempC + 0.4;
+  const estSecToTarget =
+    simulator?.estimated_time_to_target_s ??
+    (isAcOn && tempC > targetTempC && thermalRate < -0.005
+      ? Math.max(2, Math.round(((tempC - acCutOffC) / Math.abs(thermalRate)) * 2.5))
+      : withinTargetBand
+        ? 0
+        : null);
+  const formatEta = (sec: number | null) => {
+    if (sec === null) return null;
+    if (sec <= 0) return 'At Target';
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m > 0 ? `~${m}m ${s}s to ${targetTempC.toFixed(1)}°C` : `~${s}s to ${targetTempC.toFixed(1)}°C`;
+  };
+  // Normalized thermometer fill (18°C = 0%, 34°C = 100%)
+  const tempGaugePct = Math.min(100, Math.max(6, ((tempC - 18) / 16) * 100));
+  const targetMarkerPct = Math.min(96, Math.max(8, ((targetTempC - 18) / 16) * 100));
+
   const anyPending =
     isLightPending ||
     isFanPending ||
@@ -102,17 +145,15 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
       aria-label="Interactive Simulated Miniature Smart Home"
       className="bg-white dark:bg-slate-900 border border-stone-200/90 dark:border-slate-800 rounded-xl p-5 md:p-6 flex flex-col justify-between"
     >
-      {/* Header & Interactive Controls Legend */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+      {/* Header & Interactive Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-slate-400 mb-0.5">
-            <span>Physical Twin · Student 4 & 5 Miniature House Prototype</span>
-            <span aria-hidden="true">·</span>
-            <span>Click any appliance (including AC & Washing Machine) or sensor to interact</span>
-          </div>
           <h2 className="font-display text-base font-bold text-stone-900 dark:text-white">
-            Interactive Simulated Miniature House (6 Appliance Channels)
+            Interactive Room Floorplan
           </h2>
+          <p className="text-xs text-stone-500 dark:text-slate-400">
+            Click any appliance or sensor node in the floorplan to toggle
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -226,9 +267,13 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
                 0% { transform: translateY(0px); opacity: 0.85; }
                 100% { transform: translateY(22px); opacity: 0.1; }
               }
-              .fan-spinning {
+              .fan-spinning-fast {
                 transform-origin: 274px 125px;
-                animation: spinFanBlades 0.9s linear infinite;
+                animation: spinFanBlades 0.45s linear infinite;
+              }
+              .fan-spinning-hold {
+                transform-origin: 274px 125px;
+                animation: spinFanBlades 0.95s linear infinite;
               }
               .fan-pending-spin {
                 transform-origin: 274px 125px;
@@ -241,6 +286,12 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               .washer-drum-pending {
                 transform-origin: 678px 198px;
                 animation: spinFanBlades 3.0s linear infinite;
+              }
+              .ac-wave-fast-1 {
+                animation: acBreezeWave 0.95s ease-out infinite;
+              }
+              .ac-wave-fast-2 {
+                animation: acBreezeWave 0.95s ease-out 0.48s infinite;
               }
               .ac-wave-1 {
                 animation: acBreezeWave 1.4s ease-out infinite;
@@ -284,6 +335,32 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             rx="10"
             className="fill-white dark:fill-slate-900 stroke-stone-400 dark:stroke-slate-700"
             strokeWidth="3"
+          />
+
+          {/* Dynamic Room Temperature Ambience Tint (responds smoothly as tempC varies) */}
+          <rect
+            x="27"
+            y="27"
+            width="455"
+            height="250"
+            rx="8"
+            fill={
+              isAcOn
+                ? '#06B6D4'
+                : tempC > targetTempC + tempToleranceC
+                  ? '#F59E0B'
+                  : withinTargetBand
+                    ? '#14B8A6'
+                    : '#38BDF8'
+            }
+            fillOpacity={
+              isAcOn
+                ? Math.min(0.14, 0.05 + Math.max(0, tempC - targetTempC) * 0.015)
+                : tempC > targetTempC + tempToleranceC
+                  ? Math.min(0.14, 0.04 + (tempC - targetTempC) * 0.015)
+                  : 0.04
+            }
+            className="pointer-events-none transition-all duration-500"
           />
 
           {/* Exterior Front Porch & Utility Zone */}
@@ -548,8 +625,18 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               className={isFanOn ? 'power-trace-active' : ''}
             />
 
-            {/* Spinning 4-Blade Assembly */}
-            <g className={isFanOn ? 'fan-spinning' : isFanPending ? 'fan-pending-spin' : ''}>
+            {/* Spinning 4-Blade Assembly — speed responds to temperature demand when ON */}
+            <g
+              className={
+                isFanOn
+                  ? isHighTempDemand
+                    ? 'fan-spinning-fast'
+                    : 'fan-spinning-hold'
+                  : isFanPending
+                    ? 'fan-pending-spin'
+                    : ''
+              }
+            >
               {/* Top Blade */}
               <rect
                 x="268"
@@ -606,9 +693,9 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
             {/* Label Plaque */}
             <rect
-              x="221"
+              x="217"
               y="170"
-              width="106"
+              width="114"
               height="34"
               rx="6"
               className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
@@ -626,7 +713,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               x="274"
               y="197"
               textAnchor="middle"
-              className={`text-[9.5px] font-mono font-bold ${
+              className={`text-[9px] font-mono font-bold ${
                 isFanPending
                   ? 'fill-amber-600'
                   : isFanOn
@@ -634,7 +721,13 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
                     : 'fill-stone-500'
               }`}
             >
-              {isFanPending ? 'PENDING ACK...' : isFanOn ? 'SPINNING (60W)' : 'STOPPED (0W)'}
+              {isFanPending
+                ? 'PENDING ACK...'
+                : isFanOn
+                  ? isHighTempDemand
+                    ? 'TURBO COOL (60W)'
+                    : `HOLD ${targetTempC.toFixed(1)}°C (60W)`
+                  : 'OFF · STOPPED (0W)'}
             </text>
           </g>
 
@@ -699,61 +792,61 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               strokeWidth="1.5"
               strokeLinecap="round"
             />
-            {/* Digital Setpoint LED Display on AC */}
+            {/* Digital Setpoint LED Display on AC — shows live tempC -> targetTempC when ON */}
             <rect
-              x="434"
-              y="63"
-              width="30"
-              height="15"
+              x="418"
+              y="62"
+              width="48"
+              height="16"
               rx="3"
               fill={isAcOn ? '#083344' : '#44403C'}
             />
             <text
-              x="449"
-              y="74"
+              x="442"
+              y="73"
               textAnchor="middle"
-              className={`text-[8.5px] font-mono font-bold ${
+              className={`text-[8px] font-mono font-bold ${
                 isAcOn ? 'fill-cyan-300' : 'fill-stone-400'
               }`}
             >
-              {isAcOn ? '22°C' : 'OFF'}
+              {isAcOn ? `${tempC.toFixed(1)}→${targetTempC.toFixed(0)}°` : 'OFF'}
             </text>
             <text
-              x="395"
-              y="74"
+              x="388"
+              y="73"
               textAnchor="middle"
-              className="fill-stone-700 text-[9px] font-mono font-bold"
+              className="fill-stone-700 text-[8.5px] font-mono font-bold"
             >
-              INVERTER AC
+              STAGE 2 AC
             </text>
 
-            {/* Animated Cool Breeze Waves when AC is ON */}
+            {/* Animated Cool Breeze Waves when AC is ON (wave speed scales with temperature delta) */}
             {isAcOn && (
               <g stroke="#06B6D4" strokeWidth="2" fill="none" strokeLinecap="round">
                 <path
                   d="M 372 108 Q 382 115 392 108 T 412 108"
-                  className="ac-wave-1"
+                  className={isHighTempDemand ? 'ac-wave-fast-1' : 'ac-wave-1'}
                 />
                 <path
                   d="M 416 108 Q 426 115 436 108 T 456 108"
-                  className="ac-wave-1"
+                  className={isHighTempDemand ? 'ac-wave-fast-1' : 'ac-wave-1'}
                 />
                 <path
                   d="M 376 118 Q 386 125 396 118 T 416 118"
-                  className="ac-wave-2"
+                  className={isHighTempDemand ? 'ac-wave-fast-2' : 'ac-wave-2'}
                 />
                 <path
                   d="M 420 118 Q 430 125 440 118 T 460 118"
-                  className="ac-wave-2"
+                  className={isHighTempDemand ? 'ac-wave-fast-2' : 'ac-wave-2'}
                 />
               </g>
             )}
 
             {/* Label Plaque */}
             <rect
-              x="356"
+              x="352"
               y="142"
-              width="116"
+              width="124"
               height="34"
               rx="6"
               className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
@@ -771,7 +864,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               x="414"
               y="169"
               textAnchor="middle"
-              className={`text-[9.5px] font-mono font-bold ${
+              className={`text-[9px] font-mono font-bold ${
                 isAcPending
                   ? 'fill-amber-600'
                   : isAcOn
@@ -779,7 +872,13 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
                     : 'fill-stone-500'
               }`}
             >
-              {isAcPending ? 'PENDING ACK...' : isAcOn ? 'COOLING (1100W)' : 'STANDBY (0W)'}
+              {isAcPending
+                ? 'PENDING ACK...'
+                : isAcOn
+                  ? `COOLING → ${targetTempC.toFixed(1)}°C (1100W)`
+                  : withinTargetBand
+                    ? 'OFF · TARGET MET (0W)'
+                    : 'OFF · STANDBY (0W)'}
             </text>
           </g>
 
@@ -1170,41 +1269,113 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             </text>
           </g>
 
-          {/* BME280 Environmental Sensor Station */}
+          {/* BME280 Environmental Sensor Station + Live Animated Thermometer Bar & Explicit HVAC Relay Status */}
           <g>
             <rect
               x="38"
-              y="214"
-              width="195"
-              height="52"
+              y="206"
+              width="256"
+              height="66"
               rx="8"
               className="fill-stone-100 dark:fill-slate-800 stroke-stone-300 dark:stroke-slate-700"
               strokeWidth="1.5"
             />
             <text
-              x="50"
-              y="231"
-              className="fill-stone-900 dark:fill-white text-[10px] font-bold"
+              x="48"
+              y="221"
+              className="fill-stone-900 dark:fill-white text-[9px] font-bold"
             >
-              BME280 ENVIRONMENTAL SENSOR
+              BME280 · TARGET {targetTempC.toFixed(1)}°C ± {tempToleranceC.toFixed(1)}°C
+            </text>
+            {/* Explicit AC & Fan ON/OFF State Pill inside BME280 node */}
+            <text
+              x="284"
+              y="221"
+              textAnchor="end"
+              className={`text-[8.5px] font-mono font-bold ${
+                isAcOn
+                  ? 'fill-cyan-700 dark:fill-cyan-300'
+                  : isFanOn
+                    ? 'fill-teal-700 dark:fill-teal-300'
+                    : 'fill-stone-500'
+              }`}
+            >
+              AC:{isAcOn ? 'ON' : 'OFF'} · FAN:{isFanOn ? 'ON' : 'OFF'}
             </text>
             <text
-              x="50"
-              y="246"
+              x="48"
+              y="237"
               className={`text-[11px] font-mono font-bold ${
-                tempC !== null && tempC >= 28
-                  ? 'fill-amber-600 dark:fill-amber-400'
-                  : 'fill-teal-700 dark:fill-teal-400'
+                isAcOn
+                  ? 'fill-cyan-700 dark:fill-cyan-300'
+                  : tempC > targetTempC + tempToleranceC
+                    ? 'fill-amber-600 dark:fill-amber-400'
+                    : 'fill-teal-700 dark:fill-teal-400'
               }`}
             >
               {formatTemp(tempC, preferences.tempUnit)} · {formatNumber(humidityPct, 0, '% RH')}
             </text>
+
+            {/* Animated Live Thermometer Mercury Bar (18°C to 34°C scale) with Target Marker */}
+            <rect
+              x="48"
+              y="243"
+              width="236"
+              height="6"
+              rx="3"
+              fill="#D6D3D1"
+            />
+            <rect
+              x="48"
+              y="243"
+              width={Math.round((236 * tempGaugePct) / 100)}
+              height="6"
+              rx="3"
+              fill={
+                isAcOn
+                  ? '#0891B2'
+                  : withinTargetBand
+                    ? '#0D9488'
+                    : tempC > targetTempC + tempToleranceC
+                      ? '#D97706'
+                      : '#0284C7'
+              }
+              className="transition-all duration-500"
+            />
+            {/* Target Setpoint Tick on Thermometer Bar */}
+            <line
+              x1={48 + Math.round((236 * targetMarkerPct) / 100)}
+              y1="240"
+              x2={48 + Math.round((236 * targetMarkerPct) / 100)}
+              y2="252"
+              stroke="#0F172A"
+              strokeWidth="2"
+            />
+
             <text
-              x="50"
-              y="259"
-              className="fill-stone-500 dark:fill-slate-400 text-[9px] font-mono"
+              x="48"
+              y="264"
+              className={`text-[8.5px] font-mono font-semibold ${
+                isAcOn && thermalRate < 0
+                  ? 'fill-cyan-700 dark:fill-cyan-400'
+                  : thermalRate > 0
+                    ? 'fill-amber-700 dark:fill-amber-400'
+                    : 'fill-teal-700 dark:fill-teal-400'
+              }`}
             >
-              Pressure: {formatNumber(snapshot?.readings.pressure_hpa ?? 1012.8, 1, 'hPa')}
+              {thermalSimEnabled
+                ? isAcOn
+                  ? `▼ Cooling ${thermalRate.toFixed(2)}°C/tick (${
+                      isFanOn ? 'CH5 AC + CH2 Fan ON' : 'CH5 AC ON'
+                    })`
+                  : withinTargetBand
+                    ? isFanOn
+                      ? `● Holding ${targetTempC.toFixed(1)}°C Band (CH2 Fan ON · CH5 AC OFF)`
+                      : `● At ${targetTempC.toFixed(1)}°C Target (CH5 AC & CH2 Fan OFF)`
+                    : isFanOn
+                      ? `▲ Drift ${thermalRate >= 0 ? `+${thermalRate.toFixed(2)}` : thermalRate.toFixed(2)}°C/tick (CH2 Fan ON · CH5 AC OFF)`
+                      : `▲ Ambient Drift +${Math.max(0, thermalRate).toFixed(2)}°C/tick (AC & Fan OFF)`
+                : `Physics Paused · ${formatNumber(snapshot?.readings.pressure_hpa ?? 1012.8, 1, 'hPa')}`}
             </text>
           </g>
 
@@ -1439,39 +1610,93 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
         </svg>
       </div>
 
-      {/* Bottom Interactive Quick-Trigger Strip for Live Demo */}
+      {/* Bottom Quick-Trigger Strip for Live Room Thermal Physics */}
       <div className="mt-3 pt-3 border-t border-stone-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-slate-400">
-        <div className="flex flex-wrap items-center gap-3">
-          <span>
-            <strong className="text-stone-900 dark:text-white">Live Physical Flow:</strong>{' '}
-            Sensors → ESP32 → Snapshot JSON → Adapter → Command Queue → Relay ACK
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+          <span className="font-semibold text-stone-800 dark:text-slate-200">
+            {isAcOn && isFanOn
+              ? `AC + Fan Cooling (${formatEta(estSecToTarget) || 'active'})`
+              : isAcOn
+                ? `AC Cooling (${formatEta(estSecToTarget) || 'active'})`
+                : isFanOn
+                  ? `Fan Holding ${targetTempC.toFixed(1)}°C Band`
+                  : `HVAC Standby · Drift toward ${ambientTempC.toFixed(1)}°C`}
           </span>
+          {(acCooldownRem > 0 || fanCooldownRem > 0) && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-amber-700 dark:text-amber-400">
+                Cycle Lock: {acCooldownRem > 0 ? `AC ${acCooldownRem}s` : `Fan ${fanCooldownRem}s`}
+              </span>
+            </>
+          )}
         </div>
 
         {onUpdateSimulator && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-stone-500">Room Temp:</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-stone-500 text-[11px]">Test Temp:</span>
             <button
               type="button"
-              onClick={() => onUpdateSimulator({ temperature_c: 24.5 })}
+              onClick={() =>
+                onUpdateSimulator({
+                  temperature_c: Number(targetTempC.toFixed(1)),
+                  thermal_simulation_enabled: true,
+                })
+              }
               className={`px-2 py-0.5 rounded font-mono text-[11px] border cursor-pointer ${
-                tempC < 28
+                withinTargetBand
                   ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-600 text-teal-800 dark:text-teal-300 font-semibold'
                   : 'bg-[#F7F6F2] dark:bg-slate-800 border-stone-300 dark:border-slate-700'
               }`}
             >
-              Cool (24.5°C)
+              {targetTempC.toFixed(1)}°C
             </button>
             <button
               type="button"
-              onClick={() => onUpdateSimulator({ temperature_c: 30.5 })}
+              onClick={() =>
+                onUpdateSimulator({
+                  temperature_c: 27.5,
+                  thermal_simulation_enabled: true,
+                })
+              }
               className={`px-2 py-0.5 rounded font-mono text-[11px] border cursor-pointer ${
-                tempC >= 28
+                tempC > targetTempC + tempToleranceC && tempC < 30
+                  ? 'bg-cyan-50 dark:bg-cyan-950/60 border-cyan-600 text-cyan-800 dark:text-cyan-300 font-semibold'
+                  : 'bg-[#F7F6F2] dark:bg-slate-800 border-stone-300 dark:border-slate-700'
+              }`}
+            >
+              27.5°C
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSimulator({
+                  temperature_c: 32.0,
+                  thermal_simulation_enabled: true,
+                })
+              }
+              className={`px-2 py-0.5 rounded font-mono text-[11px] border cursor-pointer ${
+                tempC >= 30
                   ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-600 text-amber-800 dark:text-amber-300 font-semibold'
                   : 'bg-[#F7F6F2] dark:bg-slate-800 border-stone-300 dark:border-slate-700'
               }`}
             >
-              Hot (30.5°C → Fan ON)
+              32.0°C
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSimulator({
+                  thermal_simulation_enabled: !thermalSimEnabled,
+                })
+              }
+              className={`px-2 py-0.5 rounded font-mono text-[11px] border cursor-pointer ${
+                thermalSimEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 text-emerald-800 dark:text-emerald-300 font-semibold'
+                  : 'bg-stone-100 dark:bg-slate-800 border-stone-300 dark:border-slate-700 text-stone-500'
+              }`}
+            >
+              Physics: {thermalSimEnabled ? 'LIVE' : 'PAUSED'}
             </button>
           </div>
         )}

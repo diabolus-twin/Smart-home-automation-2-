@@ -31,7 +31,6 @@ import {
 } from './types/smartHome';
 import { api, ApiError } from './services/api';
 import { LoginScreen } from './components/LoginScreen';
-import { ReviewDemoPanel } from './components/ReviewDemoPanel';
 import { OverviewScreen } from './components/OverviewScreen';
 import { DevicesScreen } from './components/DevicesScreen';
 import { AutomationScreen } from './components/AutomationScreen';
@@ -361,6 +360,15 @@ export default function App() {
     }
   };
 
+  const handleCalibrateTemperature = async (payload?: {
+    target_temperature_c?: number;
+    start_temperature_c?: number;
+  }) => {
+    const res = await api.calibrateTemperature(payload);
+    await refreshHouseholdState();
+    return res;
+  };
+
   const handleLogout = async () => {
     await api.logout();
     sessionStorage.removeItem('aurahome_username');
@@ -398,13 +406,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F6F2] dark:bg-slate-950 text-stone-900 dark:text-slate-100 flex flex-col">
-      {/* Top Review II Demonstration & Simulator Bench */}
-      <ReviewDemoPanel
-        simulator={simulator}
-        onRefreshNow={refreshHouseholdState}
-        onNavigateTab={(t) => setActiveTab(t as ActiveTab)}
-      />
-
       {/* Main Dashboard Layout: Desktop Sidebar + Top Bar + Viewport */}
       <div className="flex-1 flex">
         {/* Desktop Sidebar Navigation */}
@@ -541,6 +542,7 @@ export default function App() {
                 onToggleAppliance={handleToggleAppliance}
                 onToggleAutomationMode={handleToggleAutomationMode}
                 onUpdateSimulator={handleUpdateSimulator}
+                onCalibrateTemperature={handleCalibrateTemperature}
                 onNavigate={(t) => setActiveTab(t as ActiveTab)}
               />
             )}
@@ -565,11 +567,14 @@ export default function App() {
               <AutomationScreen
                 device={activeDevice}
                 appliances={appliances}
+                snapshot={snapshot}
+                simulator={simulator}
                 automation={automation}
                 runs={automationRuns}
                 commands={commands}
                 preferences={preferences}
                 onSaveAutomation={handleSaveAutomation}
+                onUpdateSimulator={handleUpdateSimulator}
               />
             )}
 

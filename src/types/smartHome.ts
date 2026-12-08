@@ -151,6 +151,11 @@ export interface RuleConfiguration {
   temp_target_appliance_id: number;
   temp_on_threshold_c: number;
   temp_off_threshold_c: number;
+  temp_maintenance_enabled?: boolean;
+  target_temperature_c?: number;
+  temp_tolerance_c?: number;
+  compressor_min_cycle_s?: number;
+  fan_min_cycle_s?: number;
   budget_enabled?: boolean;
   budget_period?: BudgetPeriod;
   budget_limit_cost?: number;
@@ -272,6 +277,16 @@ export interface SimulatorState {
   ack_delay_ms: number;
   device_id: string;
   adapter: string;
+  thermal_simulation_enabled?: boolean;
+  ambient_temperature_c?: number;
+  thermal_rate_c_per_tick?: number;
+  channel_cooldown_remaining_s?: number[];
+  estimated_time_to_target_s?: number | null;
+  calibration_active?: boolean;
+  calibration_start_temp_c?: number | null;
+  calibration_target_temp_c?: number | null;
+  calibration_total_seconds?: number | null;
+  calibration_progress_pct?: number | null;
 }
 
 export interface UserPreferences {

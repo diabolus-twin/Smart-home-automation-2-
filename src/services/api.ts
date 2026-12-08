@@ -12,6 +12,7 @@ import {
   SimulatorState,
   TelemetryRow,
 } from '../types/smartHome';
+import { localBackend } from './localBackendFallback';
 
 export class ApiError extends Error {
   status: number;
@@ -31,19 +32,24 @@ export class ApiError extends Error {
  * - Never embeds private device tokens or Gemini secrets in browser code.
  * - Supports configurable baseURL:
  *   "" (same-origin integrated backend + simulator) or "http://127.0.0.1:8000" (standalone Python FastAPI).
+ * - Automatically falls back to the embedded in-browser Student 2 v2.0.0 backend & ESP32 simulator
+ *   when deployed to static hosts (e.g. Vercel static build) where `/api/*` returns 404 NOT_FOUND.
  */
 export class SmartHomeAPI {
   baseURL: string;
   token: string | null;
+  useLocalFallback: boolean;
   onUnauthorized?: () => void;
 
   constructor(baseURL = '') {
     this.baseURL = baseURL.replace(/\/+$/, '');
     this.token = sessionStorage.getItem('aurahome_token');
+    this.useLocalFallback = false;
   }
 
   setBaseURL(url: string) {
     this.baseURL = url.trim().replace(/\/+$/, '');
+    this.useLocalFallback = false;
   }
 
   setToken(token: string | null) {
@@ -56,6 +62,10 @@ export class SmartHomeAPI {
   }
 
   async request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    if (this.useLocalFallback && !this.baseURL) {
+      return localBackend.handleRequest<T>(path, options, this.token);
+    }
+
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
@@ -69,12 +79,17 @@ export class SmartHomeAPI {
         headers,
       });
     } catch (networkErr: any) {
+      if (!this.baseURL) {
+        this.useLocalFallback = true;
+        return localBackend.handleRequest<T>(path, options, this.token);
+      }
       throw new ApiError(0, `Backend unreachable (${networkErr?.message || 'Network failure'})`);
     }
 
     let data: any = null;
     const contentType = response.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
+    const isJson = contentType.includes('application/json');
+    if (isJson) {
       try {
         data = await response.json();
       } catch {
@@ -83,6 +98,20 @@ export class SmartHomeAPI {
     } else {
       const text = await response.text();
       data = { detail: text || response.statusText };
+    }
+
+    // Detect static-host 404 / NOT_FOUND (e.g. Vercel static deployment without running server.ts)
+    if (
+      !this.baseURL &&
+      !response.ok &&
+      (response.status === 404 ||
+        response.status === 405 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        (!isJson && typeof data?.detail === 'string' && data.detail.includes('NOT_FOUND')))
+    ) {
+      this.useLocalFallback = true;
+      return localBackend.handleRequest<T>(path, options, this.token);
     }
 
     if (!response.ok) {
@@ -137,7 +166,7 @@ export class SmartHomeAPI {
 
   createDevice(payload: {
     name: string;
-    appliance_names: [string, string, string, string];
+    appliance_names: string[];
     room_id: string;
     data_source: 'hardware' | 'simulation' | 'mock';
   }): Promise<{ id: string; device_token: string; note: string }> {
@@ -261,6 +290,19 @@ export class SmartHomeAPI {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  calibrateTemperature(payload?: {
+    target_temperature_c?: number;
+    start_temperature_c?: number;
+  }): Promise<SimulatorState & { message?: string }> {
+    return this.request<SimulatorState & { message?: string }>(
+      '/api/simulator/calibrate-temperature',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      }
+    );
   }
 
   triggerScenario(

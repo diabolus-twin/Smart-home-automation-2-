@@ -127,7 +127,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     try {
       const res = await api.createDevice({
         name: newDeviceName.trim(),
-        appliance_names: ['Room Light', 'Ceiling Fan', 'Wall Outlet', 'Aux Relay'],
+        appliance_names: [
+          'Main Room Light',
+          'Ceiling Fan',
+          'Porch Light',
+          'Auxiliary Load',
+          'Air Conditioner',
+          'Washing Machine',
+        ],
         room_id: newDeviceRoom.trim() || 'unassigned',
         data_source: 'hardware',
       });
@@ -190,7 +197,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     Signed in as {username}
                   </h2>
                   <p className="text-xs text-stone-500 dark:text-slate-400">
-                    12-hour Bearer session (`POST /api/auth/login`)
+                    Active authenticated session
                   </p>
                 </div>
               </div>
@@ -203,10 +210,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
               </button>
-            </div>
-
-            <div className="pt-3 border-t border-stone-200/70 dark:border-slate-800 text-xs text-stone-500 dark:text-slate-400">
-              Signing out calls `POST /api/auth/logout`, immediately deleting the SHA-256 session token hash from the SQLite `sessions` table.
             </div>
           </section>
 
@@ -365,19 +368,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {/* Right 6 Cols: Controller Integration, Channel Names & Credential Rotation */}
         <div className="lg:col-span-6 space-y-6">
-          {/* Controller Room & Data Source Registration (`POST /api/devices/{id}/integration`) */}
+          {/* Controller Room & Data Source Registration */}
           <section className="bg-white dark:bg-slate-900 border border-stone-200/90 dark:border-slate-800 rounded-xl p-5 md:p-6">
             <h2 className="font-display text-base font-semibold text-stone-900 dark:text-white mb-1">
               Controller Room & Source Metadata
             </h2>
             <p className="text-xs text-stone-500 dark:text-slate-400 mb-4">
-              Calls `POST /api/devices/{'{id}'}/integration`. Changing room or source resets controller mode to `manual` and increments configuration revision.
+              Configure the room identifier and telemetry source for this controller.
             </p>
 
             <form onSubmit={handleSaveIntegration} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label className="block font-medium text-stone-700 dark:text-slate-300 mb-1">
-                  Room Identifier (`room_id`)
+                  Room Identifier
                 </label>
                 <input
                   type="text"
@@ -390,16 +393,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
               <div>
                 <label className="block font-medium text-stone-700 dark:text-slate-300 mb-1">
-                  Provenance (`data_source`)
+                  Data Source
                 </label>
                 <select
                   value={sourceInput}
                   onChange={(e) => setSourceInput(e.target.value as any)}
                   className="w-full px-3 py-2 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-300 dark:border-slate-700 font-mono"
                 >
-                  <option value="simulation">simulation (Simulator / Demo)</option>
-                  <option value="mock">mock (Test harness)</option>
-                  <option value="hardware">hardware (Physical ESP32)</option>
+                  <option value="simulation">Simulation</option>
+                  <option value="mock">Mock</option>
+                  <option value="hardware">Physical Hardware (ESP32)</option>
                 </select>
               </div>
 
@@ -417,10 +420,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Appliance Channel Labels */}
           <section className="bg-white dark:bg-slate-900 border border-stone-200/90 dark:border-slate-800 rounded-xl p-5 md:p-6">
             <h2 className="font-display text-base font-semibold text-stone-900 dark:text-white mb-1">
-              4-Channel Relay Appliance Names
+              6-Channel Relay Appliance Names
             </h2>
             <p className="text-xs text-stone-500 dark:text-slate-400 mb-4">
-              Customize user-friendly labels for the four logical relay channels (`1..4`)
+              Customize labels for all 6 appliance channels (`CH 1..6`)
             </p>
 
             <div className="space-y-2.5 text-xs">
@@ -473,7 +476,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             {rotatedTokenResult && (
               <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-xs">
                 <div className="font-semibold text-amber-900 dark:text-amber-200">
-                  New One-Time ESP32 `X-Device-Token` (Copy for Student 3 Firmware):
+                  New One-Time ESP32 `X-Device-Token`:
                 </div>
                 <code className="block mt-1 p-2 rounded bg-white dark:bg-slate-900 font-mono text-stone-900 dark:text-white select-all break-all">
                   {rotatedTokenResult}
@@ -487,7 +490,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             >
               <div className="font-semibold text-stone-900 dark:text-white flex items-center gap-1.5">
                 <PlusCircle className="w-3.5 h-3.5 text-teal-600" />
-                <span>Provision Additional Room Controller (`POST /api/devices`)</span>
+                <span>Provision Additional Room Controller</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
@@ -508,7 +511,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   type="submit"
                   className="py-1.5 px-3 rounded-lg bg-stone-900 dark:bg-slate-800 hover:bg-stone-800 text-white font-semibold cursor-pointer"
                 >
-                  Provision 4-Ch Controller
+                  Provision 6-Ch Controller
                 </button>
               </div>
             </form>

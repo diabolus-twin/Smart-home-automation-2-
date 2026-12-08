@@ -3,6 +3,46 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var currentFetch = window.fetch ? window.fetch.bind(window) : undefined;
+          var desc =
+            Object.getOwnPropertyDescriptor(window, 'fetch') ||
+            Object.getOwnPropertyDescriptor(Window.prototype, 'fetch');
+          if (!desc || desc.configurable !== false) {
+            Object.defineProperty(window, 'fetch', {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                return currentFetch;
+              },
+              set: function (fn) {
+                if (typeof fn === 'function') {
+                  currentFetch = fn;
+                }
+              },
+            });
+          }
+        } catch (_e) {}
+
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var msg = String((ev && ev.message) || '');
+            var file = String((ev && ev.filename) || '');
+            if (
+              msg.indexOf('Cannot set property fetch') !== -1 ||
+              file.indexOf('chrome-extension://') === 0
+            ) {
+              ev.stopImmediatePropagation();
+              ev.preventDefault();
+            }
+          },
+          true
+        );
+      })();
+    </script>
     <title>AuraHome — Smart Home Automation & Energy Monitor</title>
     <meta name="description" content="Multidisciplinary Smart Home Automation control interface for ESP32-WROOM-32, BME280, PIR, MC-38, 4-channel relay control, PZEM-004T energy analytics, and replaceable algorithm automation." />
     <meta property="og:title" content="AuraHome — Smart Home Automation & Energy Monitor" />

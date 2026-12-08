@@ -103,6 +103,11 @@ interface RuleConfig {
   temp_target_appliance_id: number;
   temp_on_threshold_c: number;
   temp_off_threshold_c: number;
+  temp_maintenance_enabled: boolean;
+  target_temperature_c: number;
+  temp_tolerance_c: number;
+  compressor_min_cycle_s: number;
+  fan_min_cycle_s: number;
   budget_enabled: boolean;
   budget_period: 'daily' | 'monthly';
   budget_limit_cost: number;
@@ -269,9 +274,9 @@ const appliances: Map<number, ApplianceRecord> = new Map([
       device_id: DEMO_DEVICE_ID,
       channel: 2,
       name: 'Ceiling Fan',
-      reported: false,
+      reported: true,
       reported_at: nowSec() - 15,
-      last_requested: nowSec() - 60,
+      last_requested: nowSec() - 25,
     },
   ],
   [
@@ -305,9 +310,9 @@ const appliances: Map<number, ApplianceRecord> = new Map([
       device_id: DEMO_DEVICE_ID,
       channel: 5,
       name: 'Air Conditioner',
-      reported: false,
+      reported: true,
       reported_at: nowSec() - 15,
-      last_requested: null,
+      last_requested: nowSec() - 25,
     },
   ],
   [
@@ -362,12 +367,41 @@ const deviceRuleConfigs: Map<string, RuleConfig> = new Map([
       temp_target_appliance_id: 2,
       temp_on_threshold_c: 28.0,
       temp_off_threshold_c: 25.5,
+      temp_maintenance_enabled: true,
+      target_temperature_c: 24.0,
+      temp_tolerance_c: 0.8,
+      compressor_min_cycle_s: 20,
+      fan_min_cycle_s: 12,
       budget_enabled: true,
       budget_period: 'daily',
-      budget_limit_cost: 12.0,
+      budget_limit_cost: 15.0,
       tariff_per_kwh: 8.0,
       optimization_strategy: 'balanced',
       schedules: [
+        {
+          id: 'sched-ch1-morning-light',
+          name: 'Morning Wake-Up Room Illumination',
+          appliance_id: 1,
+          action: 'ON',
+          time_hhmm: '06:30',
+          days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+          enabled: true,
+          timezone: 'Asia/Kolkata',
+          last_executed: nowSec() - 43200,
+          last_outcome: 'Acknowledged by ESP32 controller (CH1 ON)',
+        },
+        {
+          id: 'sched-ch2-afternoon-fan',
+          name: 'Afternoon Ventilation Fan Cycle',
+          appliance_id: 2,
+          action: 'ON',
+          time_hhmm: '14:00',
+          days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+          enabled: true,
+          timezone: 'Asia/Kolkata',
+          last_executed: nowSec() - 25200,
+          last_outcome: 'Acknowledged by ESP32 controller (CH2 ON)',
+        },
         {
           id: 'sched-porch-evening',
           name: 'Evening Porch Illumination',
@@ -378,19 +412,19 @@ const deviceRuleConfigs: Map<string, RuleConfig> = new Map([
           enabled: true,
           timezone: 'Asia/Kolkata',
           last_executed: nowSec() - 50400,
-          last_outcome: 'Acknowledged by ESP32 controller',
+          last_outcome: 'Acknowledged by ESP32 controller (CH3 ON)',
         },
         {
-          id: 'sched-washer-offpeak',
-          name: 'Off-Peak Laundry Wash Cycle',
-          appliance_id: 6,
-          action: 'ON',
-          time_hhmm: '10:30',
-          days: ['Mon', 'Wed', 'Fri', 'Sun'],
+          id: 'sched-ch4-night-cutoff',
+          name: 'Night Auxiliary Load Standby Cutoff',
+          appliance_id: 4,
+          action: 'OFF',
+          time_hhmm: '23:00',
+          days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
           enabled: true,
           timezone: 'Asia/Kolkata',
-          last_executed: nowSec() - 79200,
-          last_outcome: 'Acknowledged by ESP32 controller',
+          last_executed: nowSec() - 36000,
+          last_outcome: 'Acknowledged by ESP32 controller (CH4 OFF)',
         },
         {
           id: 'sched-ac-night-eco',
@@ -402,7 +436,19 @@ const deviceRuleConfigs: Map<string, RuleConfig> = new Map([
           enabled: true,
           timezone: 'Asia/Kolkata',
           last_executed: nowSec() - 10800,
-          last_outcome: 'Acknowledged by ESP32 controller',
+          last_outcome: 'Acknowledged by ESP32 controller (CH5 OFF)',
+        },
+        {
+          id: 'sched-washer-offpeak',
+          name: 'Off-Peak Laundry Wash Cycle',
+          appliance_id: 6,
+          action: 'ON',
+          time_hhmm: '10:30',
+          days: ['Mon', 'Wed', 'Fri', 'Sun'],
+          enabled: true,
+          timezone: 'Asia/Kolkata',
+          last_executed: nowSec() - 79200,
+          last_outcome: 'Acknowledged by ESP32 controller (CH6 ON)',
         },
       ],
     },
@@ -417,6 +463,8 @@ const simulatorState = {
   failureReason: 'Local safety interlock rejected request on relay channel',
   clock_status: 'reliable' as 'reliable' | 'unreliable',
   temperature_c: 26.8,
+  raw_temperature_c: 26.8,
+  cooling_start_temp_c: 26.8,
   humidity_pct: 54.0,
   pressure_hpa: 1012.8,
   motion: false,
@@ -424,10 +472,50 @@ const simulatorState = {
   door_open: false,
   voltage_v: 230.2,
   energy_kwh: 18.42,
-  relay_states: [true, false, false, false, false, false] as boolean[],
+  relay_states: [true, true, false, false, true, false] as boolean[],
   channel_watts: [12, 60, 9, 25, 1100, 500] as number[],
   ack_delay_ms: 1400,
+  thermal_simulation_enabled: true,
+  ambient_temperature_c: 31.5,
+  thermal_rate_c_per_tick: 0,
+  channel_cooldown_remaining_s: [0, 0, 0, 0, 0, 0] as number[],
+  estimated_time_to_target_s: 120 as number | null,
+  calibration_active: false,
+  calibration_start_temp_c: null as number | null,
+  calibration_target_temp_c: null as number | null,
+  calibration_total_seconds: null as number | null,
+  calibration_progress_pct: null as number | null,
 };
+
+function getChannelMinAutoCycleSeconds(
+  channel: number,
+  rules: RuleConfig | undefined,
+  minSwitchSec: number
+): number {
+  if (channel === 5 || channel === 6) {
+    return Math.max(minSwitchSec, rules?.compressor_min_cycle_s ?? 20);
+  }
+  if (channel === 2) {
+    return Math.max(minSwitchSec, rules?.fan_min_cycle_s ?? 12);
+  }
+  return Math.max(4, minSwitchSec);
+}
+
+function computeChannelCooldownRemaining(deviceId = DEMO_DEVICE_ID): number[] {
+  const now = nowSec();
+  const config = getAutomationSettings(deviceId);
+  const rules = deviceRuleConfigs.get(deviceId);
+  const result = [0, 0, 0, 0, 0, 0];
+  for (const app of appliances.values()) {
+    if (app.device_id === deviceId && app.channel >= 1 && app.channel <= 6) {
+      const minCycle = getChannelMinAutoCycleSeconds(app.channel, rules, config.min_switch_seconds);
+      const lastSwitchTs = app.last_requested ?? 0;
+      const elapsed = now - lastSwitchTs;
+      result[app.channel - 1] = elapsed < minCycle ? Math.ceil(minCycle - elapsed) : 0;
+    }
+  }
+  return result;
+}
 
 function addEvent(deviceId: string | null, kind: string, message: string, created = nowSec()) {
   eventsList.push({
@@ -803,7 +891,7 @@ function computeBudgetTelemetry(deviceId: string) {
     tariff
   );
 
-  // Active power across the 4 relay channels
+  // Active power across the 6 relay channels
   const devAppliances = Array.from(appliances.values())
     .filter((a) => a.device_id === deviceId)
     .sort((a, b) => a.channel - b.channel);
@@ -813,9 +901,24 @@ function computeBudgetTelemetry(deviceId: string) {
     return sum + (isOn ? watts : 0);
   }, 0);
 
+  // Duty-factor weighted projection: when thermostat HVAC (CH5 AC 1100W) is cycling to reach or maintain
+  // target_temperature_c without shiftable heavy loads (CH6 Washing Machine 500W + CH4 Aux Load 25W) forced on simultaneously,
+  // project its realistic cyclic thermostat duty (~0.25h equivalent cooling burst) so turning on the AC does not trigger
+  // a self-cancelling budget projection oscillation.
+  const shiftableLoadsOn = devAppliances.filter(
+    (a) => a.reported && (a.channel === 4 || a.channel === 6)
+  ).length;
+  const acOn = devAppliances.find((a) => a.channel === 5)?.reported === true;
+  const effectiveProjectedPowerW =
+    acOn &&
+    shiftableLoadsOn === 0 &&
+    ((rules?.temp_maintenance_enabled ?? true) || simulatorState.calibration_active)
+      ? Math.max(75, activePowerW - 1100 + 1100 * 0.04)
+      : activePowerW;
+
   const spentKwh = Number(Math.max(0.05, summary.total_energy_kwh).toFixed(4));
   const spentCost = Number((spentKwh * tariff).toFixed(2));
-  const projectedAddKwh = (activePowerW / 1000) * remainingHours;
+  const projectedAddKwh = (effectiveProjectedPowerW / 1000) * Math.min(remainingHours, 8);
   const projectedKwh = Number((spentKwh + projectedAddKwh).toFixed(4));
   const projectedCost = Number((projectedKwh * tariff).toFixed(2));
 
@@ -921,68 +1024,166 @@ function invokeAlgorithmAdapter(snapshot: SnapshotPayload): {
   const temp = snapshot.readings.temperature_c;
   const motion = snapshot.readings.motion;
 
-  // 1. Standard / Budget-Adjusted BME280 Temperature Fan Rule (Channel 2)
+  // 1. Closed-Loop Target Temperature Maintenance (Staged HVAC: CH2 Ceiling Fan 60W + CH5 Air Conditioner 1100W)
+  //    with Anti-Short-Cycle Hardware Protection & Full-Sweep Hysteresis
   const fan = snapshot.appliances.find((a) => a.channel === 2);
-  const onThreshold = budget.budget_enabled ? budget.effective_temp_on_c : rules ? rules.temp_on_threshold_c : 28.0;
-  const offThreshold = rules ? rules.temp_off_threshold_c : 25.5;
-  const fanShedByBudget = budget.budget_enabled && budget.shed_channels.includes(2);
+  const acUnit = snapshot.appliances.find((a) => a.channel === 5);
+  const fanShedByBudget =
+    !simulatorState.calibration_active && budget.budget_enabled && budget.shed_channels.includes(2);
+  const acShedByBudget =
+    !simulatorState.calibration_active && budget.budget_enabled && budget.shed_channels.includes(5);
 
-  if (fan) {
-    if (fanShedByBudget && (temp === null || temp < 32.5)) {
-      if (fan.reported_state === true || fan.requested_state === true) {
-        actionsMap.set(fan.appliance_id, {
-          appliance_id: fan.appliance_id,
-          action: 'OFF',
-          reason: `Budget Optimizer (${budget.optimization_strategy.toUpperCase()}): Projected spend ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} ${budget.budget_period} budget — shedding 60W Ceiling Fan`,
-        });
-      }
-    } else if (temp !== null && (!rules || rules.temp_fan_enabled)) {
-      if (temp >= onThreshold) {
-        actionsMap.set(fan.appliance_id, {
-          appliance_id: fan.appliance_id,
-          action: 'ON',
-          reason: budget.budget_enabled && onThreshold > (rules?.temp_on_threshold_c ?? 28.0)
-            ? `Budget-aware thermal rule: temp ${temp} C >= eco-shifted ${onThreshold} C threshold`
-            : `MOCK ONLY: channel 2 follows a ${onThreshold} C demonstration threshold (measured ${temp} C)`,
-        });
-      } else if (temp < offThreshold || (budget.budget_enabled && budget.state !== 'within_budget' && temp < onThreshold)) {
-        actionsMap.set(fan.appliance_id, {
-          appliance_id: fan.appliance_id,
-          action: 'OFF',
-          reason: budget.budget_enabled && temp >= offThreshold
-            ? `Budget Optimizer: temp ${temp} C is below eco-shifted ${onThreshold} C setpoint (saving 60W)`
-            : `MOCK ONLY: temperature ${temp} C is below ${offThreshold} C threshold`,
-        });
+  const now = nowSec();
+  const config = getAutomationSettings(snapshot.device_id);
+  const canAutoSwitchChannel = (applianceId: number, channel: number, desiredState: boolean): boolean => {
+    const appRec = appliances.get(applianceId);
+    if (!appRec) return false;
+    if (appRec.reported === desiredState) return false;
+    const minCycle = getChannelMinAutoCycleSeconds(channel, rules, config.min_switch_seconds);
+    const lastSwitchTs = appRec.last_requested ?? 0;
+    return now - lastSwitchTs >= minCycle;
+  };
+
+  const maintenanceActive = Boolean(rules?.temp_maintenance_enabled);
+  const baseTargetC = rules?.target_temperature_c ?? 24.0;
+  const toleranceC = Math.max(0.4, rules?.temp_tolerance_c ?? 0.8);
+  const budgetTempShift =
+    budget.budget_enabled && budget.state === 'budget_exceeded'
+      ? 2.0
+      : budget.budget_enabled && budget.state === 'optimizing_proactive'
+        ? 1.0
+        : 0;
+  const effectiveTargetC = Number((baseTargetC + budgetTempShift).toFixed(1));
+
+  if (maintenanceActive && temp !== null) {
+    const upperDeadband = Number((effectiveTargetC + toleranceC).toFixed(1));
+    const lowerDeadband = Number((effectiveTargetC - toleranceC).toFixed(1));
+    const fanEngageC = effectiveTargetC;
+    const acCutOffC = effectiveTargetC;
+
+    // Stage 1: CH2 Ceiling Fan (60W) — Continuous Low-Power Circulation Hold
+    // Turns ON at >= effectiveTargetC, stays ON through the comfort band to hold setpoint,
+    // and only turns OFF if temperature drops below lowerDeadband (respecting fan_min_cycle_s guard)
+    if (fan) {
+      if (fanShedByBudget && temp < 32.5) {
+        if ((fan.reported_state === true || fan.requested_state === true) && canAutoSwitchChannel(fan.appliance_id, 2, false)) {
+          actionsMap.set(fan.appliance_id, {
+            appliance_id: fan.appliance_id,
+            action: 'OFF',
+            reason: `Budget Optimizer (${budget.optimization_strategy.toUpperCase()}): Projected spend ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} cap — shedding 60W Ceiling Fan`,
+          });
+        }
+      } else if (temp >= fanEngageC && fan.reported_state !== true) {
+        if (canAutoSwitchChannel(fan.appliance_id, 2, true)) {
+          actionsMap.set(fan.appliance_id, {
+            appliance_id: fan.appliance_id,
+            action: 'ON',
+            reason: `Stage 1 Thermal Hold (${effectiveTargetC}°C ± ${toleranceC}°C): Room at ${temp.toFixed(1)}°C >= ${fanEngageC}°C — Ceiling Fan ON for continuous air circulation`,
+          });
+        }
+      } else if (temp <= lowerDeadband && fan.reported_state === true) {
+        if (canAutoSwitchChannel(fan.appliance_id, 2, false)) {
+          actionsMap.set(fan.appliance_id, {
+            appliance_id: fan.appliance_id,
+            action: 'OFF',
+            reason: `Stage 1 Thermal Hold (${effectiveTargetC}°C ± ${toleranceC}°C): Room cooled to ${temp.toFixed(1)}°C <= ${lowerDeadband}°C lower deadband — Ceiling Fan OFF`,
+          });
+        }
       }
     }
-  }
 
-  // 1b. Channel 5 Air Conditioner (1100W) Climate & Budget Substitution Rule
-  const acUnit = snapshot.appliances.find((a) => a.channel === 5);
-  const acShedByBudget = budget.budget_enabled && budget.shed_channels.includes(5);
-  if (acUnit) {
-    if (acShedByBudget) {
-      if (acUnit.reported_state === true || acUnit.requested_state === true) {
-        actionsMap.set(acUnit.appliance_id, {
-          appliance_id: acUnit.appliance_id,
-          action: 'OFF',
-          reason: `Budget Optimizer (${budget.state === 'budget_exceeded' ? 'CAP EXCEEDED' : 'ECO SUBSTITUTION'}): Projected ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} cap — shutting off 1100W Air Conditioner (using 60W Fan instead)`,
-        });
+    // Stage 2: CH5 Air Conditioner (1100W Compressor) — Full-Sweep Hysteresis + Anti-Short-Cycle Guard
+    // Turns ON at >= upperDeadband (or during active calibration above target), cools down to effectiveTargetC before resting,
+    // and enforces compressor_min_cycle_s minimum run/rest dwell time
+    if (acUnit) {
+      if (acShedByBudget) {
+        if ((acUnit.reported_state === true || acUnit.requested_state === true) && canAutoSwitchChannel(acUnit.appliance_id, 5, false)) {
+          actionsMap.set(acUnit.appliance_id, {
+            appliance_id: acUnit.appliance_id,
+            action: 'OFF',
+            reason: `Budget Optimizer (${budget.state === 'budget_exceeded' ? 'CAP EXCEEDED' : 'ECO SUBSTITUTION'}): Shedding 1100W Air Conditioner; Ceiling Fan (60W) maintains circulation`,
+          });
+        }
+      } else if (
+        (temp >= upperDeadband || (simulatorState.calibration_active && temp > effectiveTargetC + 0.1)) &&
+        acUnit.reported_state !== true
+      ) {
+        if (canAutoSwitchChannel(acUnit.appliance_id, 5, true)) {
+          actionsMap.set(acUnit.appliance_id, {
+            appliance_id: acUnit.appliance_id,
+            action: 'ON',
+            reason: `Stage 2 Compressor Cooling (${effectiveTargetC}°C ± ${toleranceC}°C): Room at ${temp.toFixed(1)}°C >= ${upperDeadband}°C — Air Conditioner ON (cooling to ${acCutOffC}°C target, ${rules?.compressor_min_cycle_s ?? 20}s anti-short-cycle guard)`,
+          });
+        }
+      } else if (temp <= acCutOffC && acUnit.reported_state === true) {
+        if (canAutoSwitchChannel(acUnit.appliance_id, 5, false)) {
+          actionsMap.set(acUnit.appliance_id, {
+            appliance_id: acUnit.appliance_id,
+            action: 'OFF',
+            reason: `Stage 2 Compressor Rest (${effectiveTargetC}°C ± ${toleranceC}°C): Reached target ${temp.toFixed(1)}°C <= ${acCutOffC}°C — Air Conditioner OFF while Ceiling Fan (60W) holds comfort band`,
+          });
+        }
       }
-    } else if (temp !== null && (!rules || rules.temp_fan_enabled)) {
-      const acOnThreshold = Number(((rules?.temp_on_threshold_c ?? 28.0) + 2.0).toFixed(1)); // e.g. 30.0 C
-      if (temp >= acOnThreshold) {
-        actionsMap.set(acUnit.appliance_id, {
-          appliance_id: acUnit.appliance_id,
-          action: 'ON',
-          reason: `Climate Rule: Room temperature ${temp} C >= ${acOnThreshold} C high-heat threshold and within budget cap`,
-        });
-      } else if (temp < offThreshold) {
-        actionsMap.set(acUnit.appliance_id, {
-          appliance_id: acUnit.appliance_id,
-          action: 'OFF',
-          reason: `Climate Rule: Room cooled to ${temp} C (below ${offThreshold} C threshold)`,
-        });
+    }
+  } else {
+    // Legacy threshold mode when temp_maintenance_enabled is false
+    const onThreshold = budget.budget_enabled ? budget.effective_temp_on_c : rules ? rules.temp_on_threshold_c : 28.0;
+    const offThreshold = rules ? rules.temp_off_threshold_c : 25.5;
+
+    if (fan) {
+      if (fanShedByBudget && (temp === null || temp < 32.5)) {
+        if (fan.reported_state === true || fan.requested_state === true) {
+          actionsMap.set(fan.appliance_id, {
+            appliance_id: fan.appliance_id,
+            action: 'OFF',
+            reason: `Budget Optimizer (${budget.optimization_strategy.toUpperCase()}): Projected spend ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} ${budget.budget_period} budget — shedding 60W Ceiling Fan`,
+          });
+        }
+      } else if (temp !== null && (!rules || rules.temp_fan_enabled)) {
+        if (temp >= onThreshold) {
+          actionsMap.set(fan.appliance_id, {
+            appliance_id: fan.appliance_id,
+            action: 'ON',
+            reason: budget.budget_enabled && onThreshold > (rules?.temp_on_threshold_c ?? 28.0)
+              ? `Budget-aware thermal rule: temp ${temp} C >= eco-shifted ${onThreshold} C threshold`
+              : `MOCK ONLY: channel 2 follows a ${onThreshold} C demonstration threshold (measured ${temp} C)`,
+          });
+        } else if (temp < offThreshold || (budget.budget_enabled && budget.state !== 'within_budget' && temp < onThreshold)) {
+          actionsMap.set(fan.appliance_id, {
+            appliance_id: fan.appliance_id,
+            action: 'OFF',
+            reason: budget.budget_enabled && temp >= offThreshold
+              ? `Budget Optimizer: temp ${temp} C is below eco-shifted ${onThreshold} C setpoint (saving 60W)`
+              : `MOCK ONLY: temperature ${temp} C is below ${offThreshold} C threshold`,
+          });
+        }
+      }
+    }
+
+    if (acUnit) {
+      if (acShedByBudget) {
+        if (acUnit.reported_state === true || acUnit.requested_state === true) {
+          actionsMap.set(acUnit.appliance_id, {
+            appliance_id: acUnit.appliance_id,
+            action: 'OFF',
+            reason: `Budget Optimizer (${budget.state === 'budget_exceeded' ? 'CAP EXCEEDED' : 'ECO SUBSTITUTION'}): Projected ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} cap — shutting off 1100W Air Conditioner (using 60W Fan instead)`,
+          });
+        }
+      } else if (temp !== null && (!rules || rules.temp_fan_enabled)) {
+        const acOnThreshold = Number(((rules?.temp_on_threshold_c ?? 28.0) + 2.0).toFixed(1));
+        if (temp >= acOnThreshold) {
+          actionsMap.set(acUnit.appliance_id, {
+            appliance_id: acUnit.appliance_id,
+            action: 'ON',
+            reason: `Climate Rule: Room temperature ${temp} C >= ${acOnThreshold} C high-heat threshold and within budget cap`,
+          });
+        } else if (temp < offThreshold) {
+          actionsMap.set(acUnit.appliance_id, {
+            appliance_id: acUnit.appliance_id,
+            action: 'OFF',
+            reason: `Climate Rule: Room cooled to ${temp} C (below ${offThreshold} C threshold)`,
+          });
+        }
       }
     }
   }
@@ -1279,6 +1480,9 @@ function ingestTelemetryInternal(deviceId: string, body: any): { status: number;
       for (const app of appliances.values()) {
         if (app.device_id === deviceId && app.channel === ch) {
           if (app.reported_at === null || app.reported_at <= measured) {
+            if (app.reported !== null && app.reported !== state) {
+              app.last_requested = measured;
+            }
             app.reported = state;
             app.reported_at = measured;
           }
@@ -1473,9 +1677,181 @@ function runSimulatorCycle() {
   simulatorState.voltage_v = Number((230.0 + (Math.random() - 0.5) * 0.8).toFixed(1));
 }
 
-// Emit telemetry sample every 4 seconds when simulator is online
+// Emit telemetry sample every 2.5 seconds when simulator is online, including realistic room thermal inertia
 function emitSimulatorTelemetry() {
   if (!simulatorState.running || !simulatorState.online) return;
+
+  simulatorState.channel_cooldown_remaining_s = computeChannelCooldownRemaining(DEMO_DEVICE_ID);
+
+  // Dynamic Room Thermal Physics with First-Order Thermal Inertia:
+  // Responsive to CH5 Air Conditioner (1100W), CH2 Ceiling Fan (60W), internal appliance heat loads,
+  // MC-38 door open ingress, and outdoor ambient temperature without unrealistic instant step jumps
+  if (simulatorState.thermal_simulation_enabled) {
+    const acOn = Boolean(simulatorState.relay_states[4]); // CH5 Air Conditioner
+    const fanOn = Boolean(simulatorState.relay_states[1]); // CH2 Ceiling Fan
+    const washerOn = Boolean(simulatorState.relay_states[5]); // CH6 Washing Machine
+    const auxOn = Boolean(simulatorState.relay_states[3]); // CH4 Aux Load
+    const ambientC = simulatorState.ambient_temperature_c ?? 31.5;
+    const rawCurrentC = simulatorState.raw_temperature_c ?? simulatorState.temperature_c;
+    const rules = deviceRuleConfigs.get(DEMO_DEVICE_ID);
+    const targetC = simulatorState.calibration_active
+      ? (simulatorState.calibration_target_temp_c ?? rules?.target_temperature_c ?? 24.0)
+      : (rules?.target_temperature_c ?? 24.0);
+    const toleranceC = Math.max(0.4, rules?.temp_tolerance_c ?? 0.8);
+    const acCutOffC = targetC;
+
+    // If calibration was active to cool the room but user manually turned OFF both AC and Fan, cancel calibration
+    if (simulatorState.calibration_active && rawCurrentC > targetC + 0.2 && !acOn && !fanOn) {
+      simulatorState.calibration_active = false;
+      simulatorState.calibration_progress_pct = null;
+    }
+
+    if (acOn) {
+      if (
+        !simulatorState.cooling_start_temp_c ||
+        simulatorState.cooling_start_temp_c <= acCutOffC + 0.3 ||
+        rawCurrentC > simulatorState.cooling_start_temp_c
+      ) {
+        simulatorState.cooling_start_temp_c = Math.max(rawCurrentC, targetC + toleranceC);
+      }
+    } else if (!simulatorState.calibration_active) {
+      simulatorState.cooling_start_temp_c = 0;
+    }
+
+    // Physics-permitted cooling / warming rate (~2 minutes = 48 ticks @ 2.5s/tick for full cooling drop)
+    const startRefC =
+      simulatorState.calibration_active && simulatorState.calibration_start_temp_c !== null
+        ? simulatorState.calibration_start_temp_c
+        : simulatorState.cooling_start_temp_c || Math.max(rawCurrentC, targetC + 2.8);
+    const totalCoolingSpanC = Math.max(1.2, Math.abs(startRefC - acCutOffC));
+    const totalCalibrationSec =
+      simulatorState.calibration_active && simulatorState.calibration_total_seconds
+        ? simulatorState.calibration_total_seconds
+        : 120;
+    const ticksForSweep = Math.max(16, Math.round(totalCalibrationSec / 2.5));
+
+    let targetDeltaC = 0;
+    if (acOn && fanOn) {
+      // Staged dual cooling (AC compressor + Fan circulation): drops to target in ~2 minutes (120s)
+      targetDeltaC = -(totalCoolingSpanC / (simulatorState.calibration_active ? ticksForSweep : 46));
+    } else if (acOn) {
+      // Active AC compressor cooling alone (~2m 20s)
+      targetDeltaC = -(totalCoolingSpanC / Math.round((simulatorState.calibration_active ? ticksForSweep : 46) * 1.2));
+    } else if (fanOn) {
+      // Stage 1 Ceiling Fan circulation: gently cools warm rooms down toward ~25.5 C,
+      // and holds cool rooms in the comfort band for ~2 minutes (+0.016 C/tick slow drift)
+      if (rawCurrentC > 25.8) {
+        targetDeltaC = -0.045;
+      } else if (rawCurrentC < ambientC - 0.3) {
+        targetDeltaC = simulatorState.door_open ? 0.035 : 0.016;
+      }
+    } else {
+      // Both AC and Fan are OFF: insulated room slowly drifts toward outdoor ambient temperature
+      if (simulatorState.calibration_active && rawCurrentC < targetC - 0.1) {
+        targetDeltaC = totalCoolingSpanC / ticksForSweep;
+      } else {
+        const diffToAmbient = ambientC - rawCurrentC;
+        const doorFactor = simulatorState.door_open ? 1.7 : 1.0;
+        if (Math.abs(diffToAmbient) > 0.15) {
+          const baseDrift =
+            diffToAmbient > 0
+              ? Math.min(0.055, diffToAmbient * 0.007 + 0.022)
+              : Math.max(-0.05, diffToAmbient * 0.007 - 0.018);
+          targetDeltaC = baseDrift * doorFactor;
+        }
+      }
+    }
+
+    // Minor internal heat dissipation from high-power appliances when active (outside active calibration)
+    if (!simulatorState.calibration_active) {
+      if (washerOn) targetDeltaC += 0.008;
+      if (auxOn) targetDeltaC += 0.004;
+    }
+
+    // First-order thermal mass inertia: smooths rate transitions when AC/Fan switch ON or OFF
+    const prevRate = simulatorState.thermal_rate_c_per_tick || 0;
+    const smoothedDeltaC = simulatorState.calibration_active
+      ? prevRate * 0.15 + targetDeltaC * 0.85
+      : prevRate * 0.25 + targetDeltaC * 0.75;
+
+    let nextRawTemp = Math.min(42.0, Math.max(16.0, rawCurrentC + smoothedDeltaC));
+
+    if (simulatorState.calibration_active) {
+      const startT = simulatorState.calibration_start_temp_c ?? nextRawTemp;
+      const crossedTarget =
+        (startT >= targetC && nextRawTemp <= targetC + 0.08) ||
+        (startT <= targetC && nextRawTemp >= targetC - 0.08);
+      if (crossedTarget) {
+        nextRawTemp = targetC;
+        simulatorState.calibration_active = false;
+        simulatorState.calibration_progress_pct = 100;
+        simulatorState.estimated_time_to_target_s = 0;
+        simulatorState.thermal_rate_c_per_tick = 0;
+        // Rest 1100W AC compressor once target temperature is reached; keep 60W Ceiling Fan ON to hold comfort band
+        simulatorState.relay_states[4] = false;
+        simulatorState.relay_states[1] = true;
+        const acApp = appliances.get(5);
+        const fanApp = appliances.get(2);
+        const now = nowSec();
+        if (acApp) {
+          acApp.reported = false;
+          acApp.reported_at = now;
+          acApp.last_requested = now;
+        }
+        if (fanApp) {
+          fanApp.reported = true;
+          fanApp.reported_at = now;
+          fanApp.last_requested = now;
+        }
+        addEvent(
+          DEMO_DEVICE_ID,
+          'automation_decision',
+          `Physics Temperature Calibration complete: Room reached target ${targetC.toFixed(1)}°C — CH5 Air Conditioner (1100W) resting; CH2 Ceiling Fan (60W) holding setpoint`,
+          now
+        );
+      } else {
+        const totalSpan = Math.max(0.2, Math.abs(startT - targetC));
+        const covered = Math.max(0, totalSpan - Math.abs(nextRawTemp - targetC));
+        simulatorState.calibration_progress_pct = Math.min(
+          99,
+          Math.max(1, Math.round((covered / totalSpan) * 100))
+        );
+        const remC = Math.abs(nextRawTemp - targetC);
+        simulatorState.estimated_time_to_target_s = Math.max(
+          2,
+          Math.round((remC / Math.max(0.01, Math.abs(smoothedDeltaC))) * 2.5)
+        );
+        simulatorState.thermal_rate_c_per_tick = Number(smoothedDeltaC.toFixed(3));
+      }
+    } else {
+      simulatorState.thermal_rate_c_per_tick = Number(smoothedDeltaC.toFixed(3));
+      if (nextRawTemp > targetC && smoothedDeltaC < -0.005 && (acOn || fanOn)) {
+        const remainingToTargetC = Math.max(0, nextRawTemp - acCutOffC);
+        simulatorState.estimated_time_to_target_s = Math.max(
+          2,
+          Math.round((remainingToTargetC / Math.abs(smoothedDeltaC)) * 2.5)
+        );
+      } else if (Math.abs(nextRawTemp - targetC) <= toleranceC) {
+        simulatorState.estimated_time_to_target_s = 0;
+      } else {
+        simulatorState.estimated_time_to_target_s = null;
+      }
+    }
+
+    simulatorState.raw_temperature_c = Number(nextRawTemp.toFixed(3));
+    simulatorState.temperature_c = Number(nextRawTemp.toFixed(1));
+
+    // Coupled humidity response (AC dehumidifies; ambient warming increases relative humidity slightly)
+    const targetHumidity = acOn ? 46.0 : 55.0;
+    const humDelta = (targetHumidity - simulatorState.humidity_pct) * 0.06;
+    simulatorState.humidity_pct = Number(
+      Math.min(85, Math.max(30, simulatorState.humidity_pct + humDelta)).toFixed(1)
+    );
+  } else {
+    simulatorState.thermal_rate_c_per_tick = 0;
+    simulatorState.estimated_time_to_target_s = null;
+  }
+
   const activePowerW = simulatorState.relay_states.reduce(
     (sum, isOn, idx) => sum + (isOn ? simulatorState.channel_watts[idx] : 0),
     0
@@ -1505,7 +1881,7 @@ function emitSimulatorTelemetry() {
 
 seedHistoricalData();
 setInterval(runSimulatorCycle, 500);
-setInterval(emitSimulatorTelemetry, 4500);
+setInterval(emitSimulatorTelemetry, 2500);
 
 // ============================================================================
 // Express Server & API Routes
@@ -2125,6 +2501,7 @@ async function startServer() {
 
   // 8. Interactive Hardware Simulator Control & Review II Demo Scenarios
   app.get('/api/simulator/state', requireUser, (_req, res) => {
+    simulatorState.channel_cooldown_remaining_s = computeChannelCooldownRemaining(DEMO_DEVICE_ID);
     res.json({
       ...simulatorState,
       device_id: DEMO_DEVICE_ID,
@@ -2149,6 +2526,16 @@ async function startServer() {
     }
     if (typeof body.temperature_c === 'number' && body.temperature_c >= -40 && body.temperature_c <= 85) {
       simulatorState.temperature_c = Number(body.temperature_c.toFixed(1));
+      simulatorState.raw_temperature_c = Number(body.temperature_c.toFixed(3));
+      simulatorState.cooling_start_temp_c = Number(body.temperature_c.toFixed(3));
+      simulatorState.thermal_rate_c_per_tick = 0;
+      // Clear previous thermal anti-short-cycle timestamps when user explicitly injects a test temperature
+      for (const app of appliances.values()) {
+        if (app.device_id === DEMO_DEVICE_ID && (app.channel === 2 || app.channel === 5)) {
+          app.last_requested = nowSec() - 60;
+          app.reported_at = nowSec() - 60;
+        }
+      }
     }
     if (typeof body.humidity_pct === 'number' && body.humidity_pct >= 0 && body.humidity_pct <= 100) {
       simulatorState.humidity_pct = Number(body.humidity_pct.toFixed(1));
@@ -2171,15 +2558,125 @@ async function startServer() {
     if (body.clock_status === 'reliable' || body.clock_status === 'unreliable') {
       simulatorState.clock_status = body.clock_status;
     }
+    if (typeof body.thermal_simulation_enabled === 'boolean') {
+      simulatorState.thermal_simulation_enabled = body.thermal_simulation_enabled;
+    }
+    if (
+      typeof body.ambient_temperature_c === 'number' &&
+      body.ambient_temperature_c >= 10 &&
+      body.ambient_temperature_c <= 50
+    ) {
+      simulatorState.ambient_temperature_c = Number(body.ambient_temperature_c.toFixed(1));
+    }
 
     if (simulatorState.online) {
       emitSimulatorTelemetry();
     }
 
+    simulatorState.channel_cooldown_remaining_s = computeChannelCooldownRemaining(DEMO_DEVICE_ID);
     res.json({
       ...simulatorState,
       device_id: DEMO_DEVICE_ID,
       adapter: configuredAdapter,
+    });
+  });
+
+  // Calibrate room temperature to target setpoint within physics-permitted duration (~60s–120s)
+  app.post('/api/simulator/calibrate-temperature', requireUser, (req, res) => {
+    const body = req.body || {};
+    const config = getAutomationSettings(DEMO_DEVICE_ID);
+    const rules = deviceRuleConfigs.get(DEMO_DEVICE_ID)!;
+    const now = nowSec();
+
+    const targetC =
+      typeof body.target_temperature_c === 'number' && body.target_temperature_c >= 18 && body.target_temperature_c <= 30
+        ? Number(body.target_temperature_c.toFixed(1))
+        : Number((rules.target_temperature_c ?? 24.0).toFixed(1));
+
+    rules.target_temperature_c = targetC;
+    rules.temp_maintenance_enabled = true;
+    config.mode = 'automatic';
+    config.revision += 1;
+    if (!config.allowed_appliance_ids.includes(2)) config.allowed_appliance_ids.push(2);
+    if (!config.allowed_appliance_ids.includes(5)) config.allowed_appliance_ids.push(5);
+
+    simulatorState.online = true;
+    simulatorState.thermal_simulation_enabled = true;
+    const dev = devices.get(DEMO_DEVICE_ID);
+    if (dev) dev.last_seen = now;
+
+    let startTempC =
+      typeof body.start_temperature_c === 'number'
+        ? Number(body.start_temperature_c.toFixed(1))
+        : Number((simulatorState.raw_temperature_c ?? simulatorState.temperature_c).toFixed(1));
+
+    // If room is already within 0.3 C of target, start a fresh physics calibration sweep from +4.0 C above target (e.g. 28.0 C -> 24.0 C)
+    if (Math.abs(startTempC - targetC) < 0.35) {
+      startTempC = Number(Math.min(34.0, targetC + 4.0).toFixed(1));
+    }
+
+    const deltaC = Math.abs(startTempC - targetC);
+    // Physics-permitted duration: ~28 seconds per 1.0 C delta, bounded between 45s and 120s (2 minutes)
+    const calibrationSec = Math.min(120, Math.max(45, Math.round(deltaC * 28)));
+
+    simulatorState.temperature_c = startTempC;
+    simulatorState.raw_temperature_c = startTempC;
+    simulatorState.cooling_start_temp_c = startTempC;
+    simulatorState.calibration_active = true;
+    simulatorState.calibration_start_temp_c = startTempC;
+    simulatorState.calibration_target_temp_c = targetC;
+    simulatorState.calibration_total_seconds = calibrationSec;
+    simulatorState.estimated_time_to_target_s = calibrationSec;
+    simulatorState.calibration_progress_pct = 2;
+    simulatorState.thermal_rate_c_per_tick = Number(
+      (((targetC - startTempC) / Math.max(16, Math.round(calibrationSec / 2.5)))).toFixed(3)
+    );
+
+    const needsCooling = startTempC > targetC;
+    // Clear any in-flight pending commands on CH2 or CH5 so they cannot overwrite calibration state
+    for (const cmd of commands.values()) {
+      if ((cmd.appliance_id === 2 || cmd.appliance_id === 5) && cmd.status === 'pending') {
+        cmd.status = 'acknowledged';
+        cmd.finished = now;
+        cmd.reason = 'Superseded by physics temperature calibration';
+      }
+    }
+
+    simulatorState.relay_states[1] = needsCooling; // CH2 Ceiling Fan (60W)
+    simulatorState.relay_states[4] = needsCooling; // CH5 Air Conditioner (1100W)
+
+    const fanApp = appliances.get(2);
+    const acApp = appliances.get(5);
+    if (fanApp) {
+      fanApp.reported = needsCooling;
+      fanApp.reported_at = now;
+      fanApp.last_requested = now;
+    }
+    if (acApp) {
+      acApp.reported = needsCooling;
+      acApp.reported_at = now;
+      acApp.last_requested = now;
+    }
+
+    addEvent(
+      DEMO_DEVICE_ID,
+      'automation_decision',
+      `Physics Temperature Calibration started: ${startTempC.toFixed(1)}°C → ${targetC.toFixed(1)}°C (${
+        needsCooling ? 'CH5 Air Conditioner 1100W + CH2 Ceiling Fan 60W ON' : 'Passive thermal drift'
+      }, est. ${calibrationSec}s / ~${(calibrationSec / 60).toFixed(1)} min)`,
+      now
+    );
+
+    emitSimulatorTelemetry();
+    simulatorState.channel_cooldown_remaining_s = computeChannelCooldownRemaining(DEMO_DEVICE_ID);
+
+    res.json({
+      ...simulatorState,
+      device_id: DEMO_DEVICE_ID,
+      adapter: configuredAdapter,
+      message: `Calibrating room from ${startTempC.toFixed(1)}°C to ${targetC.toFixed(1)}°C in ~${calibrationSec}s (${(
+        calibrationSec / 60
+      ).toFixed(1)} mins) using 2-Stage HVAC thermal physics.`,
     });
   });
 

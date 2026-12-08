@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Zap,
-  Calendar,
   AlertCircle,
-  Info,
   RefreshCw,
   BarChart3,
   ShieldCheck,
@@ -217,15 +215,6 @@ export const EnergyScreen: React.FC<EnergyScreenProps> = ({
               Apply
             </button>
           </div>
-        </div>
-
-        <div className="mt-4 pt-3 border-t border-stone-200/70 dark:border-slate-800 text-xs text-stone-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            <strong>Measurement Scope:</strong> Whole controller circuit (`meter_scope: "whole controller meter, not per appliance"`). Per-appliance energy is not claimed because all four relay channels share one PZEM-004T meter.
-          </span>
-          <span className="font-mono">
-            Sources: {summary?.data_sources?.join(', ') || device?.data_source || 'simulation'}
-          </span>
         </div>
       </section>
 
@@ -614,24 +603,6 @@ export const EnergyScreen: React.FC<EnergyScreenProps> = ({
           <div className="font-mono">
             Reset intervals excluded: {summary?.meter_reset_intervals_excluded ?? 0} · Source-switch intervals excluded:{' '}
             {summary?.source_change_intervals_excluded ?? 0}
-          </div>
-        </div>
-      </section>
-
-      {/* Honest Savings Baseline Empty State (Required by Prompt & Backend Contract) */}
-      <section className="bg-white dark:bg-slate-900 border border-stone-200/90 dark:border-slate-800 rounded-xl p-5 md:p-6">
-        <div className="flex items-start gap-3">
-          <Info className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
-          <div className="space-y-1.5">
-            <h2 className="font-display text-base font-semibold text-stone-900 dark:text-white">
-              Energy & Cost Savings Comparison (`savings: null`)
-            </h2>
-            <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
-              Backend status: <code className="font-mono">{summary?.savings_note || 'No comparison baseline is configured; savings are not calculated.'}</code>
-            </p>
-            <p className="text-xs text-stone-500 dark:text-slate-400 leading-relaxed">
-              Why no savings value is shown: Calculating verified kWh or {preferences.currencySymbol} savings requires a defined pre-automation baseline period with overlapping metered coverage (`coverage_seconds &gt; 0`) from the same data source (`hardware` vs `simulation`). Per the project integrity guidelines, this interface does not display invented or unverified percentage savings.
-            </p>
           </div>
         </div>
       </section>
