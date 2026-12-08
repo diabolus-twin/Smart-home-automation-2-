@@ -103,6 +103,11 @@ interface RuleConfig {
   temp_target_appliance_id: number;
   temp_on_threshold_c: number;
   temp_off_threshold_c: number;
+  budget_enabled: boolean;
+  budget_period: 'daily' | 'monthly';
+  budget_limit_cost: number;
+  tariff_per_kwh: number;
+  optimization_strategy: 'eco_strict' | 'balanced' | 'comfort_first';
   schedules: Array<{
     id: string;
     name: string;
@@ -243,7 +248,7 @@ const devices: Map<string, DeviceRecord> = new Map([
   ],
 ]);
 
-let nextApplianceId = 5;
+let nextApplianceId = 7;
 const appliances: Map<number, ApplianceRecord> = new Map([
   [
     1,
@@ -293,6 +298,30 @@ const appliances: Map<number, ApplianceRecord> = new Map([
       last_requested: null,
     },
   ],
+  [
+    5,
+    {
+      id: 5,
+      device_id: DEMO_DEVICE_ID,
+      channel: 5,
+      name: 'Air Conditioner',
+      reported: false,
+      reported_at: nowSec() - 15,
+      last_requested: null,
+    },
+  ],
+  [
+    6,
+    {
+      id: 6,
+      device_id: DEMO_DEVICE_ID,
+      channel: 6,
+      name: 'Washing Machine',
+      reported: false,
+      reported_at: nowSec() - 15,
+      last_requested: null,
+    },
+  ],
 ]);
 
 const commands: Map<string, CommandRecord> = new Map();
@@ -309,7 +338,7 @@ const automationSettings: Map<string, AutomationSettingsRecord> = new Map([
       max_age_seconds: 30,
       min_switch_seconds: 2,
       allow_unreliable_clock: false,
-      allowed_appliance_ids: [1, 2, 3, 4],
+      allowed_appliance_ids: [1, 2, 3, 4, 5, 6],
     },
   ],
 ]);
@@ -333,6 +362,11 @@ const deviceRuleConfigs: Map<string, RuleConfig> = new Map([
       temp_target_appliance_id: 2,
       temp_on_threshold_c: 28.0,
       temp_off_threshold_c: 25.5,
+      budget_enabled: true,
+      budget_period: 'daily',
+      budget_limit_cost: 12.0,
+      tariff_per_kwh: 8.0,
+      optimization_strategy: 'balanced',
       schedules: [
         {
           id: 'sched-porch-evening',
@@ -347,15 +381,27 @@ const deviceRuleConfigs: Map<string, RuleConfig> = new Map([
           last_outcome: 'Acknowledged by ESP32 controller',
         },
         {
-          id: 'sched-porch-dawn',
-          name: 'Dawn Porch Shutoff',
-          appliance_id: 3,
+          id: 'sched-washer-offpeak',
+          name: 'Off-Peak Laundry Wash Cycle',
+          appliance_id: 6,
+          action: 'ON',
+          time_hhmm: '10:30',
+          days: ['Mon', 'Wed', 'Fri', 'Sun'],
+          enabled: true,
+          timezone: 'Asia/Kolkata',
+          last_executed: nowSec() - 79200,
+          last_outcome: 'Acknowledged by ESP32 controller',
+        },
+        {
+          id: 'sched-ac-night-eco',
+          name: 'Night AC Pre-Cool Cutoff',
+          appliance_id: 5,
           action: 'OFF',
-          time_hhmm: '06:00',
+          time_hhmm: '05:30',
           days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
           enabled: true,
           timezone: 'Asia/Kolkata',
-          last_executed: nowSec() - 8800,
+          last_executed: nowSec() - 10800,
           last_outcome: 'Acknowledged by ESP32 controller',
         },
       ],
@@ -378,8 +424,8 @@ const simulatorState = {
   door_open: false,
   voltage_v: 230.2,
   energy_kwh: 18.42,
-  relay_states: [true, false, false, false] as [boolean, boolean, boolean, boolean],
-  channel_watts: [12, 60, 9, 25] as [number, number, number, number],
+  relay_states: [true, false, false, false, false, false] as boolean[],
+  channel_watts: [12, 60, 9, 25, 1100, 500] as number[],
   ack_delay_ms: 1400,
 };
 
@@ -706,6 +752,153 @@ function captureSnapshotAndQueueRun(
   return snapshotId;
 }
 
+function computeBudgetTelemetry(deviceId: string) {
+  const rules = deviceRuleConfigs.get(deviceId);
+  const budgetEnabled = rules?.budget_enabled ?? true;
+  const budgetPeriod = rules?.budget_period || 'daily';
+  const tariff = Math.max(0.1, rules?.tariff_per_kwh ?? 8.0);
+  const budgetLimitCost = Math.max(
+    0.5,
+    rules?.budget_limit_cost ?? (budgetPeriod === 'daily' ? 9.0 : 250.0)
+  );
+  const budgetLimitKwh = Number((budgetLimitCost / tariff).toFixed(4));
+  const strategy = rules?.optimization_strategy || 'balanced';
+
+  // Compute current period spent kWh in local Asia/Kolkata (+05:30)
+  const now = nowSec();
+  const localNowMs = (now + 5.5 * 3600) * 1000;
+  const localIso = new Date(localNowMs).toISOString();
+  const todayStr = localIso.slice(0, 10);
+  const tomorrowStr = new Date(localNowMs + 86400 * 1000).toISOString().slice(0, 10);
+
+  let periodStartStr = todayStr;
+  let remainingHours = 6;
+
+  if (budgetPeriod === 'daily') {
+    const startSec = new Date(`${todayStr}T00:00:00+05:30`).getTime() / 1000;
+    const elapsedHours = Math.max(0.1, (now - startSec) / 3600);
+    remainingHours = Number(Math.max(0.5, 24 - elapsedHours).toFixed(2));
+  } else {
+    periodStartStr = `${todayStr.slice(0, 7)}-01`;
+    const startSec = new Date(`${periodStartStr}T00:00:00+05:30`).getTime() / 1000;
+    const elapsedHours = Math.max(1, (now - startSec) / 3600);
+    remainingHours = Number(Math.max(4, 30 * 24 - elapsedHours).toFixed(1));
+  }
+
+  const lower = new Date(`${periodStartStr}T00:00:00+05:30`).getTime() / 1000;
+  const upper = new Date(`${tomorrowStr}T00:00:00+05:30`).getTime() / 1000;
+  const allWithEnergy = telemetryList
+    .filter((t) => t.device_id === deviceId && t.energy_kwh !== null)
+    .sort((a, b) => a.measured - b.measured);
+  const rowsInRange = allWithEnergy.filter((t) => t.measured >= lower && t.measured <= upper);
+  const prior = [...allWithEnergy].reverse().find((t) => t.measured < lower);
+  const rows = [...rowsInRange];
+  if (prior) rows.unshift(prior);
+
+  const summary = summarizeEnergy(
+    rows,
+    periodStartStr,
+    tomorrowStr,
+    budgetPeriod === 'daily' ? 'daily' : 'monthly',
+    tariff
+  );
+
+  // Active power across the 4 relay channels
+  const devAppliances = Array.from(appliances.values())
+    .filter((a) => a.device_id === deviceId)
+    .sort((a, b) => a.channel - b.channel);
+  const activePowerW = devAppliances.reduce((sum, app) => {
+    const isOn = app.reported === true;
+    const watts = simulatorState.channel_watts[app.channel - 1] || 15;
+    return sum + (isOn ? watts : 0);
+  }, 0);
+
+  const spentKwh = Number(Math.max(0.05, summary.total_energy_kwh).toFixed(4));
+  const spentCost = Number((spentKwh * tariff).toFixed(2));
+  const projectedAddKwh = (activePowerW / 1000) * remainingHours;
+  const projectedKwh = Number((spentKwh + projectedAddKwh).toFixed(4));
+  const projectedCost = Number((projectedKwh * tariff).toFixed(2));
+
+  const utilizationPct = Number(((spentCost / budgetLimitCost) * 100).toFixed(1));
+  const projectedUtilizationPct = Number(((projectedCost / budgetLimitCost) * 100).toFixed(1));
+
+  // Strategy thresholds
+  const proactiveThreshold =
+    strategy === 'eco_strict' ? 68 : strategy === 'balanced' ? 80 : 92;
+  const hardCapThreshold =
+    strategy === 'eco_strict' ? 88 : strategy === 'balanced' ? 98 : 105;
+
+  const baseTempOnC = rules?.temp_on_threshold_c ?? 28.0;
+  const baseMotionTimeoutS = rules?.motion_timeout_seconds ?? 300;
+
+  let state: 'inactive' | 'within_budget' | 'optimizing_proactive' | 'budget_exceeded' = 'within_budget';
+  let effectiveTempOnC = baseTempOnC;
+  let effectiveMotionTimeoutS = baseMotionTimeoutS;
+  const shedChannels: number[] = [];
+  const activeOptimizations: string[] = [];
+
+  if (!budgetEnabled) {
+    state = 'inactive';
+  } else if (utilizationPct >= 100 || projectedUtilizationPct >= hardCapThreshold) {
+    state = 'budget_exceeded';
+    const tempBump = strategy === 'eco_strict' ? 2.5 : strategy === 'balanced' ? 1.5 : 1.0;
+    effectiveTempOnC = Number((baseTempOnC + tempBump).toFixed(1));
+    effectiveMotionTimeoutS = Math.max(30, Math.round(baseMotionTimeoutS * 0.4));
+    shedChannels.push(6, 5, 4, 3); // Shed Washing Machine (500W), Air Conditioner (1100W), Aux Load (25W), Porch Light (9W)
+    if (strategy !== 'comfort_first' || utilizationPct >= 100) {
+      shedChannels.push(2); // Shed 60W Ceiling Fan under strict budget cap breach
+    }
+    activeOptimizations.push(
+      `Hard budget guard active (projected ₹${projectedCost.toFixed(2)} vs ₹${budgetLimitCost.toFixed(2)} cap)`,
+      `Shedding high-draw & non-essential loads (${shedChannels.map((c) => `CH${c}`).join(', ')})`,
+      `Curtailing 1100W Air Conditioner & 500W Washing Machine to protect budget cap`,
+      `Relaxed Ceiling Fan ON threshold from ${baseTempOnC.toFixed(1)} °C to ${effectiveTempOnC.toFixed(1)} °C`
+    );
+  } else if (utilizationPct >= proactiveThreshold || projectedUtilizationPct >= proactiveThreshold) {
+    state = 'optimizing_proactive';
+    const tempBump = strategy === 'eco_strict' ? 2.0 : 1.5;
+    effectiveTempOnC = Number((baseTempOnC + tempBump).toFixed(1));
+    effectiveMotionTimeoutS = Math.max(45, Math.round(baseMotionTimeoutS * 0.5));
+    shedChannels.push(6, 5, 4); // Defer Washing Machine (500W), substitute 1100W AC with 60W Fan, shed Aux Load (25W)
+    if (strategy === 'eco_strict' || projectedUtilizationPct >= 90) {
+      shedChannels.push(3); // Also shed Priority 3 Porch Light (9W)
+    }
+    activeOptimizations.push(
+      `Proactive ${strategy.replace('_', ' ')} optimization (${projectedUtilizationPct}% projected utilization)`,
+      `Substituting 1100W Air Conditioner (CH5) with 60W Ceiling Fan (CH2) & deferring 500W Washing Machine (CH6)`,
+      `Shifted Fan ON threshold +${tempBump.toFixed(1)} °C to ${effectiveTempOnC.toFixed(1)} °C eco-setpoint`,
+      `Reduced PIR lighting timeout from ${baseMotionTimeoutS}s to ${effectiveMotionTimeoutS}s`
+    );
+  } else {
+    state = 'within_budget';
+    activeOptimizations.push(
+      `Operating within ${budgetPeriod} budget (${projectedUtilizationPct}% projected of ₹${budgetLimitCost.toFixed(2)} cap)`
+    );
+  }
+
+  return {
+    budget_enabled: budgetEnabled,
+    budget_period: budgetPeriod,
+    budget_limit_cost: budgetLimitCost,
+    budget_limit_kwh: budgetLimitKwh,
+    tariff_per_kwh: tariff,
+    optimization_strategy: strategy,
+    spent_kwh: spentKwh,
+    spent_cost: spentCost,
+    projected_kwh: projectedKwh,
+    projected_cost: projectedCost,
+    utilization_pct: utilizationPct,
+    projected_utilization_pct: projectedUtilizationPct,
+    remaining_hours: remainingHours,
+    active_power_w: activePowerW,
+    state,
+    effective_temp_on_c: effectiveTempOnC,
+    effective_motion_timeout_s: effectiveMotionTimeoutS,
+    shed_channels: shedChannels,
+    active_optimizations: activeOptimizations,
+  };
+}
+
 function invokeAlgorithmAdapter(snapshot: SnapshotPayload): {
   schema_version: '1.0';
   snapshot_id: string;
@@ -722,54 +915,119 @@ function invokeAlgorithmAdapter(snapshot: SnapshotPayload): {
     };
   }
 
-  const actions: Array<{ appliance_id: number; action: 'ON' | 'OFF'; reason: string | null }> = [];
+  const actionsMap = new Map<number, { appliance_id: number; action: 'ON' | 'OFF'; reason: string | null }>();
   const rules = deviceRuleConfigs.get(snapshot.device_id);
+  const budget = computeBudgetTelemetry(snapshot.device_id);
   const temp = snapshot.readings.temperature_c;
   const motion = snapshot.readings.motion;
 
-  // Standard Student 2 mock_decide (28 C threshold on channel 2) + configurable rule thresholds
+  // 1. Standard / Budget-Adjusted BME280 Temperature Fan Rule (Channel 2)
   const fan = snapshot.appliances.find((a) => a.channel === 2);
-  const onThreshold = rules ? rules.temp_on_threshold_c : 28.0;
-  const offThreshold = rules ? rules.temp_off_threshold_c : 28.0;
+  const onThreshold = budget.budget_enabled ? budget.effective_temp_on_c : rules ? rules.temp_on_threshold_c : 28.0;
+  const offThreshold = rules ? rules.temp_off_threshold_c : 25.5;
+  const fanShedByBudget = budget.budget_enabled && budget.shed_channels.includes(2);
 
-  if (temp !== null && fan && (!rules || rules.temp_fan_enabled)) {
-    if (temp >= onThreshold) {
-      actions.push({
-        appliance_id: fan.appliance_id,
+  if (fan) {
+    if (fanShedByBudget && (temp === null || temp < 32.5)) {
+      if (fan.reported_state === true || fan.requested_state === true) {
+        actionsMap.set(fan.appliance_id, {
+          appliance_id: fan.appliance_id,
+          action: 'OFF',
+          reason: `Budget Optimizer (${budget.optimization_strategy.toUpperCase()}): Projected spend ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} ${budget.budget_period} budget — shedding 60W Ceiling Fan`,
+        });
+      }
+    } else if (temp !== null && (!rules || rules.temp_fan_enabled)) {
+      if (temp >= onThreshold) {
+        actionsMap.set(fan.appliance_id, {
+          appliance_id: fan.appliance_id,
+          action: 'ON',
+          reason: budget.budget_enabled && onThreshold > (rules?.temp_on_threshold_c ?? 28.0)
+            ? `Budget-aware thermal rule: temp ${temp} C >= eco-shifted ${onThreshold} C threshold`
+            : `MOCK ONLY: channel 2 follows a ${onThreshold} C demonstration threshold (measured ${temp} C)`,
+        });
+      } else if (temp < offThreshold || (budget.budget_enabled && budget.state !== 'within_budget' && temp < onThreshold)) {
+        actionsMap.set(fan.appliance_id, {
+          appliance_id: fan.appliance_id,
+          action: 'OFF',
+          reason: budget.budget_enabled && temp >= offThreshold
+            ? `Budget Optimizer: temp ${temp} C is below eco-shifted ${onThreshold} C setpoint (saving 60W)`
+            : `MOCK ONLY: temperature ${temp} C is below ${offThreshold} C threshold`,
+        });
+      }
+    }
+  }
+
+  // 1b. Channel 5 Air Conditioner (1100W) Climate & Budget Substitution Rule
+  const acUnit = snapshot.appliances.find((a) => a.channel === 5);
+  const acShedByBudget = budget.budget_enabled && budget.shed_channels.includes(5);
+  if (acUnit) {
+    if (acShedByBudget) {
+      if (acUnit.reported_state === true || acUnit.requested_state === true) {
+        actionsMap.set(acUnit.appliance_id, {
+          appliance_id: acUnit.appliance_id,
+          action: 'OFF',
+          reason: `Budget Optimizer (${budget.state === 'budget_exceeded' ? 'CAP EXCEEDED' : 'ECO SUBSTITUTION'}): Projected ₹${budget.projected_cost.toFixed(2)} exceeds ₹${budget.budget_limit_cost.toFixed(2)} cap — shutting off 1100W Air Conditioner (using 60W Fan instead)`,
+        });
+      }
+    } else if (temp !== null && (!rules || rules.temp_fan_enabled)) {
+      const acOnThreshold = Number(((rules?.temp_on_threshold_c ?? 28.0) + 2.0).toFixed(1)); // e.g. 30.0 C
+      if (temp >= acOnThreshold) {
+        actionsMap.set(acUnit.appliance_id, {
+          appliance_id: acUnit.appliance_id,
+          action: 'ON',
+          reason: `Climate Rule: Room temperature ${temp} C >= ${acOnThreshold} C high-heat threshold and within budget cap`,
+        });
+      } else if (temp < offThreshold) {
+        actionsMap.set(acUnit.appliance_id, {
+          appliance_id: acUnit.appliance_id,
+          action: 'OFF',
+          reason: `Climate Rule: Room cooled to ${temp} C (below ${offThreshold} C threshold)`,
+        });
+      }
+    }
+  }
+
+  // 2. Motion-Activated Lighting Rule (Channel 1) with Budget-Aware Timeout
+  const light = snapshot.appliances.find((a) => a.channel === 1);
+  const effectiveTimeout = budget.budget_enabled
+    ? budget.effective_motion_timeout_s
+    : rules?.motion_timeout_seconds ?? 300;
+  if (light && rules && rules.motion_light_enabled && motion !== null) {
+    if (motion) {
+      actionsMap.set(light.appliance_id, {
+        appliance_id: light.appliance_id,
         action: 'ON',
-        reason: `MOCK ONLY: channel 2 follows a ${onThreshold} C demonstration threshold (measured ${temp} C)`,
+        reason: 'Rule: Turn room light ON when PIR motion is detected (Priority 1 essential)',
       });
-    } else if (temp < offThreshold) {
-      actions.push({
-        appliance_id: fan.appliance_id,
+    } else if (nowSec() - simulatorState.last_motion_at >= effectiveTimeout) {
+      actionsMap.set(light.appliance_id, {
+        appliance_id: light.appliance_id,
         action: 'OFF',
-        reason: `MOCK ONLY: temperature ${temp} C is below ${offThreshold} C threshold`,
+        reason: `Rule: No motion detected for ${effectiveTimeout}s timeout period`,
       });
     }
   }
 
-  // Motion-activated lighting rule (Channel 1) when enabled in rule config
-  const light = snapshot.appliances.find((a) => a.channel === 1);
-  if (light && rules && rules.motion_light_enabled && motion !== null) {
-    if (motion) {
-      actions.push({
-        appliance_id: light.appliance_id,
-        action: 'ON',
-        reason: 'Rule: Turn room light ON when PIR motion is detected',
-      });
-    } else if (nowSec() - simulatorState.last_motion_at >= rules.motion_timeout_seconds) {
-      actions.push({
-        appliance_id: light.appliance_id,
-        action: 'OFF',
-        reason: `Rule: No motion detected for ${rules.motion_timeout_seconds}s timeout period`,
-      });
+  // 3. Budget Optimizer Priority Load Shedding for Deferrable & Non-Essential Channels (CH 6 Washing Machine 500W, CH 4 Aux Load 25W, CH 3 Porch Light 9W)
+  if (budget.budget_enabled && budget.shed_channels.length > 0) {
+    for (const ch of budget.shed_channels) {
+      if (ch === 2 || ch === 5) continue; // Handled in steps 1 and 1b
+      const targetApp = snapshot.appliances.find((a) => a.channel === ch);
+      if (targetApp && (targetApp.reported_state === true || targetApp.requested_state === true)) {
+        const watts = simulatorState.channel_watts[ch - 1] || 15;
+        actionsMap.set(targetApp.appliance_id, {
+          appliance_id: targetApp.appliance_id,
+          action: 'OFF',
+          reason: `Budget Optimizer (${budget.state === 'budget_exceeded' ? 'CAP EXCEEDED' : 'PROACTIVE'}): Projected ₹${budget.projected_cost.toFixed(2)} vs ₹${budget.budget_limit_cost.toFixed(2)} ${budget.budget_period} cap — shedding ${targetApp.name} (CH${ch} · ${watts}W)`,
+        });
+      }
     }
   }
 
   return {
     schema_version: '1.0',
     snapshot_id: snapshot.snapshot_id,
-    actions,
+    actions: Array.from(actionsMap.values()),
   };
 }
 
@@ -1015,8 +1273,8 @@ function ingestTelemetryInternal(deviceId: string, body: any): { status: number;
   controller.last_seen = now;
 
   // Update relay reported states if sample is at or after reported_at
-  if (Array.isArray(body.relay_states) && body.relay_states.length === 4) {
-    for (let ch = 1; ch <= 4; ch++) {
+  if (Array.isArray(body.relay_states) && body.relay_states.length >= 4) {
+    for (let ch = 1; ch <= body.relay_states.length; ch++) {
       const state = Boolean(body.relay_states[ch - 1]);
       for (const app of appliances.values()) {
         if (app.device_id === deviceId && app.channel === ch) {
@@ -1722,6 +1980,7 @@ async function startServer() {
       ...config,
       adapter: configuredAdapter,
       rules,
+      budget_telemetry: computeBudgetTelemetry(deviceId),
     });
   });
 
@@ -1795,6 +2054,12 @@ async function startServer() {
         });
         return;
       }
+      if (typeof rules.budget_limit_cost === 'number' && rules.budget_limit_cost <= 0) {
+        res.status(422).json({
+          detail: 'Validation Error: Budget limit must be greater than zero.',
+        });
+        return;
+      }
       const existingRules = deviceRuleConfigs.get(deviceId);
       if (existingRules) {
         deviceRuleConfigs.set(deviceId, { ...existingRules, ...rules });
@@ -1811,12 +2076,27 @@ async function startServer() {
     config.allowed_appliance_ids = allowed_appliance_ids;
 
     cancelAutomaticCommands(deviceId, 'Automation mode/configuration changed', nowSec());
-    addEvent(deviceId, 'automation_configured', `Mode set to ${mode}`, nowSec());
+    const budgetStatus = computeBudgetTelemetry(deviceId);
+    addEvent(
+      deviceId,
+      'automation_configured',
+      `Mode set to ${mode}${
+        budgetStatus.budget_enabled
+          ? ` (Budget Optimizer: ₹${budgetStatus.budget_limit_cost.toFixed(2)}/${budgetStatus.budget_period} · ${budgetStatus.optimization_strategy})`
+          : ''
+      }`,
+      nowSec()
+    );
+
+    if (mode === 'automatic' && simulatorState.online && deviceId === DEMO_DEVICE_ID) {
+      emitSimulatorTelemetry();
+    }
 
     res.json({
       ...config,
       adapter: configuredAdapter,
       rules: deviceRuleConfigs.get(deviceId) || null,
+      budget_telemetry: computeBudgetTelemetry(deviceId),
     });
   });
 
@@ -2002,6 +2282,53 @@ async function startServer() {
           message: 'Queued Auxiliary Load ON with simulated local safety interlock rejection. Watch status transition from Pending -> Failed with retry option.',
         });
       }
+      return;
+    }
+
+    if (scenario === 'budget_optimization') {
+      // Scenario 5: Energize all 6 channels including Air Conditioner (1100W) & Washing Machine (500W) = 1706W total
+      simulatorState.online = true;
+      simulatorState.simulateFailureNextCommand = false;
+      devices.get(DEMO_DEVICE_ID)!.last_seen = nowSec();
+      configuredAdapter = 'mock';
+      config.mode = 'automatic';
+      config.revision += 1;
+      config.allowed_appliance_ids = [1, 2, 3, 4, 5, 6];
+
+      // Energize all 6 relays first so the user sees 1706W draw and then watches the algorithm shed CH6, CH5, CH4, CH3
+      simulatorState.relay_states = [true, true, true, true, true, true];
+      for (let id = 1; id <= 6; id++) {
+        const app = appliances.get(id);
+        if (app) {
+          app.reported = true;
+          app.reported_at = nowSec() - 10;
+          app.last_requested = null;
+        }
+      }
+      simulatorState.temperature_c = 28.6;
+      simulatorState.motion = true;
+      simulatorState.last_motion_at = nowSec();
+
+      // Configure strict daily budget cap so current spend + 1706W projection exceeds the cap
+      const currentBudget = computeBudgetTelemetry(DEMO_DEVICE_ID);
+      const tightBudgetCost = Number(Math.max(2.0, currentBudget.spent_cost + 0.35).toFixed(2));
+      rules.budget_enabled = true;
+      rules.budget_period = 'daily';
+      rules.budget_limit_cost = tightBudgetCost;
+      rules.optimization_strategy = 'balanced';
+
+      addEvent(
+        DEMO_DEVICE_ID,
+        'budget_optimizer_triggered',
+        `Budget cap set to ₹${tightBudgetCost.toFixed(2)}/day with 1706W active load (including 1100W Air Conditioner & 500W Washing Machine); queuing algorithm optimization run`,
+        nowSec()
+      );
+      emitSimulatorTelemetry();
+
+      res.json({
+        scenario,
+        message: `Energized all 6 appliances (1706W total load including 1100W Air Conditioner & 500W Washing Machine) under a ₹${tightBudgetCost.toFixed(2)}/day budget cap. The algorithm queued automatic OFF commands to shed Washing Machine (500W), Air Conditioner (1100W), Auxiliary Load (25W), and Porch Light (9W) while keeping Room Light (12W) ON!`,
+      });
       return;
     }
 

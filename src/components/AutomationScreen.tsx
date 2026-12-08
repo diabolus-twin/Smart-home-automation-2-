@@ -10,20 +10,24 @@ import {
   Sparkles,
   ShieldCheck,
   RefreshCw,
+  Zap,
+  Play,
 } from 'lucide-react';
 import {
   Appliance,
   AutomationConfigPayload,
   AutomationConfigResponse,
   AutomationRun,
+  BudgetOptimizationStrategy,
+  BudgetPeriod,
   Command,
   Device,
   ScheduleItem,
   UserPreferences,
 } from '../types/smartHome';
+import { api } from '../services/api';
 import {
   formatEpochTime,
-  HOURLY_SPOT_TARIFFS_INR,
   PAPER_APPLIANCE_SPECS,
   runPaperHeuristicSchedule,
 } from '../utils/formatters';
@@ -82,8 +86,24 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
     automation?.rules?.schedules || []
   );
 
-  // Paper Heuristic Scheduler Peak Limit
+  // Budget Specifier & Cost-Constrained Optimizer parameters
+  const [budgetEnabled, setBudgetEnabled] = useState<boolean>(
+    automation?.rules?.budget_enabled ?? true
+  );
+  const [budgetPeriod, setBudgetPeriod] = useState<BudgetPeriod>(
+    automation?.rules?.budget_period || 'daily'
+  );
+  const [budgetLimitCost, setBudgetLimitCost] = useState<number>(
+    automation?.rules?.budget_limit_cost ?? 9.0
+  );
+  const [optimizationStrategy, setOptimizationStrategy] = useState<BudgetOptimizationStrategy>(
+    automation?.rules?.optimization_strategy || 'balanced'
+  );
+  const [testingBudgetDemo, setTestingBudgetDemo] = useState<boolean>(false);
+
+  // Paper Heuristic Scheduler Peak Limit & Daily Budget Cap
   const [peakLimitW, setPeakLimitW] = useState<number>(5500);
+  const [schedulerBudgetCapInr, setSchedulerBudgetCapInr] = useState<number | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -94,6 +114,7 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
     tempThreshold?: string;
     maxAge?: string;
     minSwitch?: string;
+    budgetLimit?: string;
   }>({});
 
   useEffect(() => {
@@ -110,6 +131,13 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
         setTempFanEnabled(automation.rules.temp_fan_enabled);
         setTempOnC(automation.rules.temp_on_threshold_c);
         setTempOffC(automation.rules.temp_off_threshold_c);
+        setBudgetEnabled(automation.rules.budget_enabled ?? true);
+        setBudgetPeriod(automation.rules.budget_period || 'daily');
+        setBudgetLimitCost(
+          automation.rules.budget_limit_cost ??
+            (automation.rules.budget_period === 'monthly' ? 250.0 : 9.0)
+        );
+        setOptimizationStrategy(automation.rules.optimization_strategy || 'balanced');
         setSchedules(automation.rules.schedules || []);
       }
     }
@@ -122,8 +150,21 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
     setFieldErrors((prev) => ({ ...prev, allowlist: undefined }));
   };
 
-  const validateAndSave = async (overrideMode?: 'manual' | 'automatic') => {
+  const validateAndSave = async (
+    overrideMode?: 'manual' | 'automatic',
+    overrideBudget?: {
+      enabled?: boolean;
+      period?: BudgetPeriod;
+      limitCost?: number;
+      strategy?: BudgetOptimizationStrategy;
+    }
+  ) => {
     const targetMode = overrideMode ?? mode;
+    const targetBudgetEnabled = overrideBudget?.enabled ?? budgetEnabled;
+    const targetBudgetPeriod = overrideBudget?.period ?? budgetPeriod;
+    const targetBudgetLimit = overrideBudget?.limitCost ?? budgetLimitCost;
+    const targetStrategy = overrideBudget?.strategy ?? optimizationStrategy;
+
     const errs: typeof fieldErrors = {};
 
     if (targetMode === 'automatic' && allowedIds.length === 0) {
@@ -138,6 +179,9 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
     }
     if (minSwitchSeconds < 2 || minSwitchSeconds > 3600) {
       errs.minSwitch = 'Relay switching guard must be between 2 and 3600 seconds.';
+    }
+    if (targetBudgetLimit <= 0 || Number.isNaN(targetBudgetLimit)) {
+      errs.budgetLimit = 'Target budget limit must be greater than zero.';
     }
 
     setFieldErrors(errs);
@@ -161,15 +205,26 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
           temp_target_appliance_id: appliances[1]?.id || 2,
           temp_on_threshold_c: tempOnC,
           temp_off_threshold_c: tempOffC,
+          budget_enabled: targetBudgetEnabled,
+          budget_period: targetBudgetPeriod,
+          budget_limit_cost: targetBudgetLimit,
+          tariff_per_kwh: preferences.tariffInr,
+          optimization_strategy: targetStrategy,
           schedules,
         },
       });
       setMode(targetMode);
+      setBudgetEnabled(targetBudgetEnabled);
+      setBudgetPeriod(targetBudgetPeriod);
+      setBudgetLimitCost(targetBudgetLimit);
+      setOptimizationStrategy(targetStrategy);
       setSaveMessage({
         type: 'ok',
-        text: `Automation configuration saved (Mode: ${targetMode.toUpperCase()}, Revision #${
-          (automation?.revision ?? 0) + 1
-        }).`,
+        text: `Automation & Budget Policy saved (Mode: ${targetMode.toUpperCase()}, Budget: ${
+          targetBudgetEnabled
+            ? `${preferences.currencySymbol}${targetBudgetLimit.toFixed(2)}/${targetBudgetPeriod} [${targetStrategy.toUpperCase()}]`
+            : 'OFF'
+        }, Revision #${(automation?.revision ?? 0) + 1}).`,
       });
     } catch (err: any) {
       setSaveMessage({
@@ -178,6 +233,25 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const runLiveBudgetSheddingDemo = async () => {
+    setTestingBudgetDemo(true);
+    setSaveMessage(null);
+    try {
+      const res = await api.triggerScenario('budget_optimization');
+      setSaveMessage({
+        type: 'ok',
+        text: res.message,
+      });
+    } catch (err: any) {
+      setSaveMessage({
+        type: 'err',
+        text: err?.message || 'Failed to run budget optimization scenario.',
+      });
+    } finally {
+      setTestingBudgetDemo(false);
     }
   };
 
@@ -199,7 +273,10 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
     return `${isTomorrow ? 'Tomorrow' : 'Today'} at ${timeHhmm} (${tz})`;
   };
 
-  const heuristicSchedule = runPaperHeuristicSchedule(peakLimitW);
+  const heuristicSchedule = runPaperHeuristicSchedule(peakLimitW, schedulerBudgetCapInr);
+  const budgetTel = automation?.budget_telemetry || null;
+  const derivedKwhLimit =
+    preferences.tariffInr > 0 ? budgetLimitCost / preferences.tariffInr : 0;
 
   return (
     <div className="space-y-6">
@@ -279,6 +356,481 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
             </button>
           </div>
         )}
+      </section>
+
+      {/* Energy Budget Specifier & Cost-Constrained Algorithm Optimizer */}
+      <section className="bg-white dark:bg-slate-900 border border-stone-200/90 dark:border-slate-800 rounded-xl p-5 md:p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-stone-200/80 dark:border-slate-800">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-teal-700 dark:text-teal-400 font-semibold mb-1">
+              <Zap className="w-3.5 h-3.5" />
+              <span>COST-AWARE ALGORITHM ENGINE · CLOSED-LOOP LOAD OPTIMIZER</span>
+            </div>
+            <h2 className="font-display text-lg font-bold text-stone-900 dark:text-white">
+              Household Energy Budget Specifier & Automatic Load Optimization
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+              When a target budget is set, the backend algorithm continuously compares cumulative PZEM-004T consumption and active wattage projection against your cap—dynamically shifting thermal setpoints and shedding lowest-priority relay channels first.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={testingBudgetDemo || saving}
+              onClick={runLiveBudgetSheddingDemo}
+              className="px-3.5 py-2 rounded-lg bg-stone-900 dark:bg-slate-800 hover:bg-stone-800 dark:hover:bg-slate-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 text-teal-400" />
+              <span>
+                {testingBudgetDemo
+                  ? 'Triggering Optimization...'
+                  : 'Demo: Energize All 6 Loads (1706W) & Trigger Budget Shedding'}
+              </span>
+            </button>
+
+            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200 dark:border-slate-800 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={budgetEnabled}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setBudgetEnabled(next);
+                  validateAndSave(undefined, { enabled: next });
+                }}
+                className="w-4 h-4 accent-teal-700 rounded"
+              />
+              <span>{budgetEnabled ? 'Budget Optimizer Active' : 'Budget Optimizer Disabled'}</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Budget Configuration Controls + Live Algorithm Response Matrix */}
+        <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left 6 Cols: Budget Specifier Inputs & Strategy */}
+          <div className="lg:col-span-6 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-medium text-stone-700 dark:text-slate-300 mb-1">
+                  Budget Accounting Window
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBudgetPeriod('daily');
+                      if (budgetLimitCost > 60) setBudgetLimitCost(9.0);
+                    }}
+                    className={`py-1.5 rounded font-semibold cursor-pointer ${
+                      budgetPeriod === 'daily'
+                        ? 'bg-teal-700 text-white'
+                        : 'text-stone-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Daily Budget
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBudgetPeriod('monthly');
+                      if (budgetLimitCost < 40) setBudgetLimitCost(250.0);
+                    }}
+                    className={`py-1.5 rounded font-semibold cursor-pointer ${
+                      budgetPeriod === 'monthly'
+                        ? 'bg-teal-700 text-white'
+                        : 'text-stone-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Monthly Budget
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="budget-limit-input"
+                  className="block font-medium text-stone-700 dark:text-slate-300 mb-1"
+                >
+                  Target {budgetPeriod === 'daily' ? 'Daily' : 'Monthly'} Cap ({preferences.currencySymbol})
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="budget-limit-input"
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="10000"
+                    value={budgetLimitCost}
+                    onChange={(e) => {
+                      setBudgetLimitCost(Number(e.target.value));
+                      setFieldErrors((prev) => ({ ...prev, budgetLimit: undefined }));
+                    }}
+                    className="w-full px-3 py-1.5 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-300 dark:border-slate-700 font-mono text-sm font-semibold"
+                  />
+                  <span className="font-mono text-[11px] text-stone-500 whitespace-nowrap">
+                    ≈ {derivedKwhLimit.toFixed(2)} kWh
+                  </span>
+                </div>
+                {fieldErrors.budgetLimit && (
+                  <p className="mt-1 text-red-600 dark:text-red-400">{fieldErrors.budgetLimit}</p>
+                )}
+              </div>
+            </div>
+
+            {/* Interactive Budget Slider & Quick Presets */}
+            <div className="p-3.5 rounded-xl bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/80 dark:border-slate-800 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-stone-700 dark:text-slate-300">
+                  Adjust Budget Target ({preferences.currencySymbol}
+                  {budgetLimitCost.toFixed(2)} / {budgetPeriod === 'daily' ? 'day' : 'month'})
+                </span>
+                <span className="font-mono text-stone-500">
+                  Tariff: {preferences.currencySymbol}
+                  {preferences.tariffInr}/kWh
+                </span>
+              </div>
+              <input
+                type="range"
+                min={budgetPeriod === 'daily' ? 1.5 : 45}
+                max={budgetPeriod === 'daily' ? 20 : 600}
+                step={budgetPeriod === 'daily' ? 0.25 : 5}
+                value={budgetLimitCost}
+                onChange={(e) => setBudgetLimitCost(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                <span className="text-[11px] text-stone-500">Quick Presets:</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const spent = budgetTel?.spent_cost ?? 3.5;
+                      const tight = Number(Math.max(1.5, spent + 0.15).toFixed(2));
+                      setBudgetPeriod('daily');
+                      setBudgetLimitCost(tight);
+                      setOptimizationStrategy('eco_strict');
+                      validateAndSave('automatic', {
+                        enabled: true,
+                        period: 'daily',
+                        limitCost: tight,
+                        strategy: 'eco_strict',
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded bg-amber-100 dark:bg-amber-950/70 hover:bg-amber-200 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800 font-medium text-[11px] cursor-pointer"
+                  >
+                    Strict Cap (Force Load Shedding)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const spent = budgetTel?.spent_cost ?? 3.5;
+                      const proactive = Number(Math.max(2.0, spent + 0.45).toFixed(2));
+                      setBudgetPeriod('daily');
+                      setBudgetLimitCost(proactive);
+                      setOptimizationStrategy('balanced');
+                      validateAndSave('automatic', {
+                        enabled: true,
+                        period: 'daily',
+                        limitCost: proactive,
+                        strategy: 'balanced',
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 text-teal-900 dark:text-teal-200 border border-teal-300 dark:border-teal-800 font-medium text-[11px] cursor-pointer"
+                  >
+                    Proactive Eco (Shed CH4 + Shift Fan)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBudgetPeriod('daily');
+                      setBudgetLimitCost(14.0);
+                      setOptimizationStrategy('comfort_first');
+                      validateAndSave('automatic', {
+                        enabled: true,
+                        period: 'daily',
+                        limitCost: 14.0,
+                        strategy: 'comfort_first',
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded bg-white dark:bg-slate-900 hover:bg-stone-100 text-stone-700 dark:text-slate-300 border border-stone-300 dark:border-slate-700 font-medium text-[11px] cursor-pointer"
+                  >
+                    Generous ({preferences.currencySymbol}14/day)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Optimization Strategy Selector */}
+            <div className="text-xs">
+              <label className="block font-medium text-stone-700 dark:text-slate-300 mb-1.5">
+                Algorithm Optimization Policy (`optimization_strategy`)
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    {
+                      id: 'eco_strict',
+                      title: 'Eco Strict',
+                      desc: 'Starts at 68% cap; +2.0°C fan shift; sheds CH4, CH3 & CH2 at 88%+.',
+                    },
+                    {
+                      id: 'balanced',
+                      title: 'Balanced (Default)',
+                      desc: 'Starts at 80% cap; sheds CH4 (25W) & shifts fan +1.5°C; hard cap at 98%.',
+                    },
+                    {
+                      id: 'comfort_first',
+                      title: 'Comfort Priority',
+                      desc: 'Preserves fan cooling; only sheds non-essential CH4/CH3 at 92%+.',
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setOptimizationStrategy(item.id)}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      optimizationStrategy === item.id
+                        ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-600 text-stone-900 dark:text-white'
+                        : 'bg-[#F7F6F2] dark:bg-slate-950 border-stone-200 dark:border-slate-800 text-stone-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <div className="font-semibold">{item.title}</div>
+                    <div className="text-[11px] mt-0.5 leading-snug opacity-85">{item.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => validateAndSave('automatic')}
+                className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                {saving ? 'Applying Budget Policy...' : 'Apply Budget & Run Optimizer'}
+              </button>
+            </div>
+          </div>
+
+          {/* Right 6 Cols: Live Budget Utilization & Algorithm Action Telemetry */}
+          <div className="lg:col-span-6 p-4 rounded-xl bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/90 dark:border-slate-800 flex flex-col justify-between space-y-4 text-xs">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="font-display text-sm font-semibold text-stone-900 dark:text-white">
+                  Live Budget Telemetry & Algorithm Actions
+                </div>
+                {budgetTel && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded font-mono text-[11px] font-semibold uppercase ${
+                      budgetTel.state === 'budget_exceeded'
+                        ? 'bg-red-100 dark:bg-red-950/80 text-red-800 dark:text-red-300 border border-red-300 dark:border-red-800'
+                        : budgetTel.state === 'optimizing_proactive'
+                          ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
+                          : budgetTel.state === 'within_budget'
+                            ? 'bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800'
+                            : 'bg-stone-200 dark:bg-slate-800 text-stone-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {budgetTel.state === 'budget_exceeded'
+                      ? 'CAP EXCEEDED · HARD SHEDDING'
+                      : budgetTel.state === 'optimizing_proactive'
+                        ? 'PROACTIVE ECO OPTIMIZING'
+                        : budgetTel.state === 'within_budget'
+                          ? 'WITHIN BUDGET CAP'
+                          : 'OPTIMIZER INACTIVE'}
+                  </span>
+                )}
+              </div>
+
+              {/* Spent vs Projected vs Cap KPIs */}
+              <div className="grid grid-cols-3 gap-2.5 mb-3">
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800">
+                  <div className="text-[11px] text-stone-500">Spent So Far</div>
+                  <div className="font-mono text-sm font-bold text-stone-900 dark:text-white mt-0.5">
+                    {preferences.currencySymbol}
+                    {(budgetTel?.spent_cost ?? 0).toFixed(2)}
+                  </div>
+                  <div className="font-mono text-[10px] text-stone-500">
+                    {(budgetTel?.spent_kwh ?? 0).toFixed(3)} kWh ({budgetTel?.utilization_pct ?? 0}%)
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800">
+                  <div className="text-[11px] text-stone-500">
+                    Projected ({budgetTel?.active_power_w ?? 0}W load)
+                  </div>
+                  <div
+                    className={`font-mono text-sm font-bold mt-0.5 ${
+                      (budgetTel?.projected_utilization_pct ?? 0) >= 100
+                        ? 'text-red-600 dark:text-red-400'
+                        : (budgetTel?.projected_utilization_pct ?? 0) >= 80
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-teal-700 dark:text-teal-400'
+                    }`}
+                  >
+                    {preferences.currencySymbol}
+                    {(budgetTel?.projected_cost ?? 0).toFixed(2)}
+                  </div>
+                  <div className="font-mono text-[10px] text-stone-500">
+                    {budgetTel?.projected_utilization_pct ?? 0}% of cap ({budgetTel?.remaining_hours ?? 6}h left)
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-800">
+                  <div className="text-[11px] text-stone-500">Effective Setpoints</div>
+                  <div className="font-mono text-sm font-bold text-stone-900 dark:text-white mt-0.5">
+                    Fan: {(budgetTel?.effective_temp_on_c ?? tempOnC).toFixed(1)} °C
+                  </div>
+                  <div className="font-mono text-[10px] text-stone-500">
+                    PIR Timeout: {budgetTel?.effective_motion_timeout_s ?? motionTimeoutSec}s
+                  </div>
+                </div>
+              </div>
+
+              {/* Utilization Progress Bar */}
+              <div className="space-y-1 mb-3">
+                <div className="flex justify-between text-[11px] font-mono text-stone-600 dark:text-slate-400">
+                  <span>Actual: {budgetTel?.utilization_pct ?? 0}%</span>
+                  <span>
+                    Projected: {budgetTel?.projected_utilization_pct ?? 0}% of {preferences.currencySymbol}
+                    {(budgetTel?.budget_limit_cost ?? budgetLimitCost).toFixed(2)}
+                  </span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-stone-200 dark:bg-slate-800 overflow-hidden relative">
+                  <div
+                    style={{
+                      width: `${Math.min(100, budgetTel?.projected_utilization_pct ?? 0)}%`,
+                    }}
+                    className={`h-full transition-all ${
+                      (budgetTel?.projected_utilization_pct ?? 0) >= 100
+                        ? 'bg-red-500/40'
+                        : (budgetTel?.projected_utilization_pct ?? 0) >= 80
+                          ? 'bg-amber-500/40'
+                          : 'bg-teal-500/30'
+                    }`}
+                  />
+                  <div
+                    style={{
+                      width: `${Math.min(100, budgetTel?.utilization_pct ?? 0)}%`,
+                    }}
+                    className={`h-full absolute inset-y-0 left-0 transition-all ${
+                      (budgetTel?.utilization_pct ?? 0) >= 100
+                        ? 'bg-red-600'
+                        : (budgetTel?.utilization_pct ?? 0) >= 80
+                          ? 'bg-amber-600'
+                          : 'bg-teal-700'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* 6-Channel Priority Load Shedding Matrix */}
+              <div>
+                <div className="text-[11px] font-semibold text-stone-700 dark:text-slate-300 mb-1.5">
+                  6-Channel Relay Priority Hierarchy & Current Optimizer Decision:
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {[
+                    {
+                      channel: 1,
+                      name: appliances[0]?.name || 'Room Light',
+                      watts: 12,
+                      tier: 'P1 · Essential Safety',
+                      policy: `Timeout ${budgetTel?.effective_motion_timeout_s ?? motionTimeoutSec}s`,
+                    },
+                    {
+                      channel: 2,
+                      name: appliances[1]?.name || 'Ceiling Fan',
+                      watts: 60,
+                      tier: 'P2 · Low-Power Comfort',
+                      policy: budgetTel?.shed_channels.includes(2)
+                        ? 'SHED (OFF · Cap Breached)'
+                        : `ON >= ${(budgetTel?.effective_temp_on_c ?? tempOnC).toFixed(1)} °C`,
+                    },
+                    {
+                      channel: 3,
+                      name: appliances[2]?.name || 'Porch Light',
+                      watts: 9,
+                      tier: 'P3 · Perimeter Load',
+                      policy: budgetTel?.shed_channels.includes(3)
+                        ? 'SHED (Auto OFF by Budget)'
+                        : 'Permitted by Schedule',
+                    },
+                    {
+                      channel: 4,
+                      name: appliances[3]?.name || 'Auxiliary Load',
+                      watts: 25,
+                      tier: 'P4 · Deferrable Socket',
+                      policy: budgetTel?.shed_channels.includes(4)
+                        ? 'SHED FIRST (Auto OFF)'
+                        : 'Permitted Within Cap',
+                    },
+                    {
+                      channel: 5,
+                      name: appliances[4]?.name || 'Air Conditioner',
+                      watts: 1100,
+                      tier: 'P5 · High-Watt HVAC',
+                      policy: budgetTel?.shed_channels.includes(5)
+                        ? 'SHED (Substituted by 60W Fan)'
+                        : 'ON >= 30.0 °C Within Cap',
+                    },
+                    {
+                      channel: 6,
+                      name: appliances[5]?.name || 'Washing Machine',
+                      watts: 500,
+                      tier: 'P6 · Shiftable Laundry',
+                      policy: budgetTel?.shed_channels.includes(6)
+                        ? 'DEFERRED (Auto OFF by Cap)'
+                        : 'Permitted / Off-Peak Cycle',
+                    },
+                  ].map((chItem) => {
+                    const isShed = budgetTel?.shed_channels.includes(chItem.channel);
+                    return (
+                      <div
+                        key={chItem.channel}
+                        className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${
+                          isShed
+                            ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800'
+                            : 'bg-white dark:bg-slate-900 border-stone-200/80 dark:border-slate-800'
+                        }`}
+                      >
+                        <div>
+                          <div className="font-semibold text-stone-900 dark:text-white">
+                            CH{chItem.channel} · {chItem.name} ({chItem.watts}W)
+                          </div>
+                          <div className="text-[10px] font-mono text-stone-500">{chItem.tier}</div>
+                        </div>
+                        <span
+                          className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                            isShed
+                              ? 'bg-amber-200/80 dark:bg-amber-900 text-amber-950 dark:text-amber-200'
+                              : 'bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {chItem.policy}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Active Optimization Reasons */}
+            {budgetTel?.active_optimizations && budgetTel.active_optimizations.length > 0 && (
+              <div className="pt-2.5 border-t border-stone-200/80 dark:border-slate-800 text-[11px] text-stone-600 dark:text-slate-300 space-y-1">
+                {budgetTel.active_optimizations.map((note, idx) => (
+                  <div key={idx} className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>{note}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Main Two-Column Section: Natural-Language Rules + Adapter Guardrails */}
@@ -763,20 +1315,71 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
-            <label htmlFor="peak-limit-select" className="text-stone-600 dark:text-slate-300 font-medium">
-              Peak Demand Constraint (`Peak^K`):
-            </label>
-            <select
-              id="peak-limit-select"
-              value={peakLimitW}
-              onChange={(e) => setPeakLimitW(Number(e.target.value))}
-              className="px-3 py-1.5 rounded bg-[#F7F6F2] dark:bg-slate-950 border border-stone-300 dark:border-slate-700 font-mono"
-            >
-              <option value={5500}>5500 W (Paper Default)</option>
-              <option value={3500}>3500 W (Strict DR Limit)</option>
-              <option value={2200}>2200 W (Tight Microgrid)</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <label htmlFor="scheduler-budget-select" className="text-stone-600 dark:text-slate-300 font-medium">
+                Scheduler Budget (`Budget^K`):
+              </label>
+              <select
+                id="scheduler-budget-select"
+                value={schedulerBudgetCapInr === null ? 'none' : String(schedulerBudgetCapInr)}
+                onChange={(e) =>
+                  setSchedulerBudgetCapInr(
+                    e.target.value === 'none' ? null : Number(e.target.value)
+                  )
+                }
+                className="px-2.5 py-1.5 rounded bg-[#F7F6F2] dark:bg-slate-950 border border-stone-300 dark:border-slate-700 font-mono"
+              >
+                <option value="none">No Budget Cap (ToU Optimal)</option>
+                <option value="32">{preferences.currencySymbol}32.00 (Eco-Cycle Curtailment)</option>
+                <option value="22">{preferences.currencySymbol}22.00 (Strict · Defers Low Priority)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="peak-limit-select" className="text-stone-600 dark:text-slate-300 font-medium">
+                Peak Demand (`Peak^K`):
+              </label>
+              <select
+                id="peak-limit-select"
+                value={peakLimitW}
+                onChange={(e) => setPeakLimitW(Number(e.target.value))}
+                className="px-2.5 py-1.5 rounded bg-[#F7F6F2] dark:bg-slate-950 border border-stone-300 dark:border-slate-700 font-mono"
+              >
+                <option value={5500}>5500 W (Paper Default)</option>
+                <option value={3500}>3500 W (Strict DR Limit)</option>
+                <option value={2200}>2200 W (Tight Microgrid)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Summary Banner for Heuristic Scheduler Total Cost vs Budget */}
+        <div className="mb-3.5 p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+          <div>
+            Total Scheduled Batch Cost:{' '}
+            <strong className="text-teal-700 dark:text-teal-400">
+              {preferences.currencySymbol}
+              {heuristicSchedule.totalScheduledCostInr.toFixed(2)}
+            </strong>{' '}
+            <span className="text-stone-500">
+              (vs {preferences.currencySymbol}
+              {heuristicSchedule.totalUnoptimizedCostInr.toFixed(2)} unoptimized peak start)
+            </span>
+          </div>
+          <div>
+            {schedulerBudgetCapInr !== null ? (
+              <span className="text-teal-700 dark:text-teal-400 font-semibold">
+                Budget Cap {preferences.currencySymbol}
+                {schedulerBudgetCapInr.toFixed(2)} Satisfied (
+                {heuristicSchedule.results.filter((r) => r.optimizationAction !== 'normal').length}{' '}
+                appliance(s) budget-optimized)
+              </span>
+            ) : (
+              <span className="text-stone-500 font-sans">
+                Select a Scheduler Budget Cap above to see multi-phase Eco-curtailment & priority deferral.
+              </span>
+            )}
           </div>
         </div>
 
@@ -786,30 +1389,56 @@ export const AutomationScreen: React.FC<AutomationScreenProps> = ({
             return (
               <div
                 key={res.id}
-                className="p-3.5 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/80 dark:border-slate-800 flex flex-col justify-between"
+                className={`p-3.5 rounded-lg border flex flex-col justify-between ${
+                  res.optimizationAction === 'deferred_by_budget'
+                    ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800'
+                    : res.optimizationAction === 'eco_curtailed'
+                      ? 'bg-teal-50/50 dark:bg-teal-950/30 border-teal-500/50'
+                      : 'bg-[#F7F6F2] dark:bg-slate-950 border-stone-200/80 dark:border-slate-800'
+                }`}
               >
                 <div>
-                  <div className="text-[11px] font-mono text-stone-500 dark:text-slate-400">
-                    Priority #{spec.priority} · {spec.phases.length} Phase(s) · {spec.peakPowerW}W peak
+                  <div className="flex items-center justify-between text-[11px] font-mono text-stone-500 dark:text-slate-400">
+                    <span>
+                      Priority #{spec.priority} · {spec.peakPowerW}W peak
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        res.optimizationAction === 'deferred_by_budget'
+                          ? 'bg-amber-200 dark:bg-amber-900 text-amber-950 dark:text-amber-200'
+                          : res.optimizationAction === 'eco_curtailed'
+                            ? 'bg-teal-200 dark:bg-teal-900 text-teal-950 dark:text-teal-200'
+                            : 'bg-stone-200 dark:bg-slate-800 text-stone-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {res.optimizationAction === 'deferred_by_budget'
+                        ? 'DEFERRED'
+                        : res.optimizationAction === 'eco_curtailed'
+                          ? 'ECO-CYCLE'
+                          : 'OPTIMAL'}
+                    </span>
                   </div>
-                  <h3 className="font-display text-sm font-semibold text-stone-900 dark:text-white mt-0.5">
+                  <h3 className="font-display text-sm font-semibold text-stone-900 dark:text-white mt-1">
                     {res.name}
                   </h3>
                   <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-1">
-                    {spec.constraintNote}
+                    {res.optimizationNote}
                   </p>
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-stone-200/70 dark:border-slate-800 font-mono">
                   <div className="flex items-center justify-between text-teal-700 dark:text-teal-400 font-semibold">
-                    <span>Optimal Slot:</span>
+                    <span>Slot:</span>
                     <span>
-                      {String(res.optimalStartHour).padStart(2, '0')}:00 –{' '}
-                      {String(res.endHour).padStart(2, '0')}:00
+                      {res.optimizationAction === 'deferred_by_budget'
+                        ? 'Deferred to Next Cycle'
+                        : `${String(res.optimalStartHour).padStart(2, '0')}:00 – ${String(
+                            res.endHour
+                          ).padStart(2, '0')}:00`}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-stone-600 dark:text-slate-400 text-[11px] mt-1">
-                    <span>Heuristic Cost:</span>
+                    <span>Cost ({res.energyKwh} kWh):</span>
                     <span>
                       {preferences.currencySymbol}
                       {res.estimatedCostInr.toFixed(2)} (vs {preferences.currencySymbol}

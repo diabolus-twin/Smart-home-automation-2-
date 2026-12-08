@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Code2,
   Cpu,
+  Wind,
 } from 'lucide-react';
 import {
   Appliance,
@@ -148,6 +149,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         return Fan;
       case 3:
         return Lightbulb;
+      case 5:
+        return Wind;
+      case 6:
+        return RefreshCw;
       default:
         return Plug;
     }
@@ -400,7 +405,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-stone-900 dark:text-white">
-                  4-Channel Relay Appliance Controls
+                  Relay Appliance Controls (6 Configured Channels)
                 </h2>
                 <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
                   Reported state updates only after ESP32 command acknowledgement or telemetry
@@ -605,29 +610,67 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             </div>
 
             {snapshot?.energy ? (
-              <div className="grid grid-cols-3 gap-3 pt-1">
-                <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800">
-                  <div className="text-[11px] text-stone-500 dark:text-slate-400">Active Power</div>
-                  <div className="font-mono text-base font-bold text-stone-900 dark:text-white tabular-nums mt-0.5">
-                    {formatNumber(snapshot.energy.power_w, 1, 'W')}
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800">
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400">Active Power</div>
+                    <div className="font-mono text-base font-bold text-stone-900 dark:text-white tabular-nums mt-0.5">
+                      {formatNumber(snapshot.energy.power_w, 1, 'W')}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800">
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400">Meter Total</div>
+                    <div className="font-mono text-base font-bold text-stone-900 dark:text-white tabular-nums mt-0.5">
+                      {formatNumber(snapshot.energy.energy_kwh, 3, 'kWh')}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800">
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400">7-Day Est. Cost</div>
+                    <div className="font-mono text-base font-bold text-teal-700 dark:text-teal-400 tabular-nums mt-0.5">
+                      {energySummary
+                        ? `${preferences.currencySymbol}${(
+                            energySummary.total_energy_kwh * preferences.tariffInr
+                          ).toFixed(2)}`
+                        : '—'}
+                    </div>
                   </div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800">
-                  <div className="text-[11px] text-stone-500 dark:text-slate-400">Meter Total</div>
-                  <div className="font-mono text-base font-bold text-stone-900 dark:text-white tabular-nums mt-0.5">
-                    {formatNumber(snapshot.energy.energy_kwh, 3, 'kWh')}
+
+                {/* Live Budget Specifier Status Strip */}
+                {automation?.budget_telemetry && (
+                  <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/80 dark:border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-semibold text-stone-900 dark:text-white">
+                        Budget Optimizer ({automation.budget_telemetry.budget_period}):
+                      </span>{' '}
+                      <span className="font-mono text-stone-600 dark:text-slate-300">
+                        {preferences.currencySymbol}
+                        {automation.budget_telemetry.spent_cost.toFixed(2)} spent · proj.{' '}
+                        {preferences.currencySymbol}
+                        {automation.budget_telemetry.projected_cost.toFixed(2)} /{' '}
+                        {preferences.currencySymbol}
+                        {automation.budget_telemetry.budget_limit_cost.toFixed(2)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('automation')}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold uppercase cursor-pointer ${
+                        automation.budget_telemetry.state === 'budget_exceeded'
+                          ? 'bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-300'
+                          : automation.budget_telemetry.state === 'optimizing_proactive'
+                            ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                            : 'bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300'
+                      }`}
+                    >
+                      {automation.budget_telemetry.state === 'budget_exceeded'
+                        ? 'Shedding Loads'
+                        : automation.budget_telemetry.state === 'optimizing_proactive'
+                          ? 'Eco Optimizing'
+                          : 'Within Budget'}
+                    </button>
                   </div>
-                </div>
-                <div className="p-3 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800">
-                  <div className="text-[11px] text-stone-500 dark:text-slate-400">7-Day Est. Cost</div>
-                  <div className="font-mono text-base font-bold text-teal-700 dark:text-teal-400 tabular-nums mt-0.5">
-                    {energySummary
-                      ? `${preferences.currencySymbol}${(
-                          energySummary.total_energy_kwh * preferences.tariffInr
-                        ).toFixed(2)}`
-                      : '—'}
-                  </div>
-                </div>
+                )}
               </div>
             ) : (
               <div className="p-4 rounded-lg bg-[#F7F6F2] dark:bg-slate-950 text-xs text-stone-500 dark:text-slate-400">

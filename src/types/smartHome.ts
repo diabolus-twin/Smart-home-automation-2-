@@ -118,6 +118,31 @@ export interface ScheduleItem {
   last_outcome: string | null;
 }
 
+export type BudgetPeriod = 'daily' | 'monthly';
+export type BudgetOptimizationStrategy = 'eco_strict' | 'balanced' | 'comfort_first';
+
+export interface BudgetTelemetry {
+  budget_enabled: boolean;
+  budget_period: BudgetPeriod;
+  budget_limit_cost: number;
+  budget_limit_kwh: number;
+  tariff_per_kwh: number;
+  optimization_strategy: BudgetOptimizationStrategy;
+  spent_kwh: number;
+  spent_cost: number;
+  projected_kwh: number;
+  projected_cost: number;
+  utilization_pct: number;
+  projected_utilization_pct: number;
+  remaining_hours: number;
+  active_power_w: number;
+  state: 'inactive' | 'within_budget' | 'optimizing_proactive' | 'budget_exceeded';
+  effective_temp_on_c: number;
+  effective_motion_timeout_s: number;
+  shed_channels: number[];
+  active_optimizations: string[];
+}
+
 export interface RuleConfiguration {
   motion_light_enabled: boolean;
   motion_target_appliance_id: number;
@@ -126,6 +151,11 @@ export interface RuleConfiguration {
   temp_target_appliance_id: number;
   temp_on_threshold_c: number;
   temp_off_threshold_c: number;
+  budget_enabled?: boolean;
+  budget_period?: BudgetPeriod;
+  budget_limit_cost?: number;
+  tariff_per_kwh?: number;
+  optimization_strategy?: BudgetOptimizationStrategy;
   schedules: ScheduleItem[];
 }
 
@@ -140,6 +170,7 @@ export interface AutomationConfigResponse {
   allowed_appliance_ids: number[];
   adapter: string;
   rules?: RuleConfiguration | null;
+  budget_telemetry?: BudgetTelemetry | null;
 }
 
 export interface AutomationConfigPayload {
@@ -236,8 +267,8 @@ export interface SimulatorState {
   door_open: boolean;
   voltage_v: number;
   energy_kwh: number;
-  relay_states: [boolean, boolean, boolean, boolean];
-  channel_watts: [number, number, number, number];
+  relay_states: boolean[];
+  channel_watts: number[];
   ack_delay_ms: number;
   device_id: string;
   adapter: string;

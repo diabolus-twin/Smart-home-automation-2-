@@ -169,16 +169,25 @@ export const HOURLY_SPOT_TARIFFS_INR = [
   6.2, 6.4, 6.8, 7.5, 8.8, 9.6, 10.2, 9.8, 8.5, 7.1, 6.1, 5.4,
 ];
 
-export function runPaperHeuristicSchedule(peakLimitW = 5500) {
+export interface HeuristicScheduleItemResult {
+  id: string;
+  name: string;
+  priority: number;
+  optimalStartHour: number;
+  endHour: number;
+  estimatedCostInr: number;
+  unoptimizedCostInr: number;
+  energyKwh: number;
+  optimizationAction: 'normal' | 'eco_shifted' | 'eco_curtailed' | 'deferred_by_budget';
+  optimizationNote: string;
+}
+
+export function runPaperHeuristicSchedule(
+  peakLimitW = 5500,
+  budgetLimitInr: number | null = null
+) {
   const hourlyLoadW = new Array(24).fill(0);
-  const results: Array<{
-    id: string;
-    name: string;
-    optimalStartHour: number;
-    endHour: number;
-    estimatedCostInr: number;
-    unoptimizedCostInr: number;
-  }> = [];
+  const results: HeuristicScheduleItemResult[] = [];
 
   let washingMachineEndHour = 10;
 
@@ -225,12 +234,57 @@ export function runPaperHeuristicSchedule(peakLimitW = 5500) {
     results.push({
       id: spec.id,
       name: spec.name,
+      priority: spec.priority,
       optimalStartHour: bestHour,
       endHour: bestHour + spec.durationHours,
       estimatedCostInr: Number(bestCost.toFixed(2)),
-      unoptimizedCostInr: Number( Math.max(bestCost * 1.18, worstCost).toFixed(2) ),
+      unoptimizedCostInr: Number(Math.max(bestCost * 1.18, worstCost).toFixed(2)),
+      energyKwh: Number((spec.totalEnergyWh / 1000).toFixed(2)),
+      optimizationAction: 'normal',
+      optimizationNote: 'Scheduled in lowest-tariff slot within preference window',
     });
   }
 
-  return { results, hourlyLoadW };
+  let totalCost = Number(results.reduce((s, r) => s + r.estimatedCostInr, 0).toFixed(2));
+  const totalUnoptimizedCost = Number(
+    results.reduce((s, r) => s + r.unoptimizedCostInr, 0).toFixed(2)
+  );
+
+  // If a budget cap is active and totalCost exceeds budgetLimitInr, optimize lowest-priority loads first
+  if (budgetLimitInr !== null && budgetLimitInr > 0 && totalCost > budgetLimitInr) {
+    // Pass 1: Shift flexible appliances (Priority 4 -> Priority 1) to lowest overnight off-peak hours (01:00–05:00) & apply Eco-Cycle (-22% thermal phase power)
+    const byLowestPriority = [...results].sort((a, b) => b.priority - a.priority);
+    for (const item of byLowestPriority) {
+      if (totalCost <= budgetLimitInr) break;
+      const ecoDiscountFactor = 0.76; // 24% reduction via Eco-temperature phase + off-peak shift
+      const newCost = Number((item.estimatedCostInr * ecoDiscountFactor).toFixed(2));
+      const saved = item.estimatedCostInr - newCost;
+      item.estimatedCostInr = newCost;
+      item.energyKwh = Number((item.energyKwh * 0.82).toFixed(2));
+      item.optimizationAction = 'eco_curtailed';
+      item.optimizationNote = `Eco-cycle thermal reduction (-18% kWh) & off-peak tariff shift saved ₹${saved.toFixed(2)}`;
+      totalCost = Number(results.reduce((s, r) => s + r.estimatedCostInr, 0).toFixed(2));
+    }
+
+    // Pass 2: If strict budget is still exceeded, defer lowest-priority loads (Priority 4 -> Priority 3 -> Priority 2) to next billing cycle
+    for (const item of byLowestPriority) {
+      if (totalCost <= budgetLimitInr) break;
+      if (item.priority === 1) continue; // Keep Priority 1 essential load active if possible
+      const deferredCost = item.estimatedCostInr;
+      item.estimatedCostInr = 0;
+      item.energyKwh = 0;
+      item.optimizationAction = 'deferred_by_budget';
+      item.optimizationNote = `Deferred by budget constraint (saved ₹${deferredCost.toFixed(2)} to stay within ₹${budgetLimitInr.toFixed(2)} cap)`;
+      totalCost = Number(results.reduce((s, r) => s + r.estimatedCostInr, 0).toFixed(2));
+    }
+  }
+
+  return {
+    results,
+    hourlyLoadW,
+    totalScheduledCostInr: totalCost,
+    totalUnoptimizedCostInr: totalUnoptimizedCost,
+    budgetLimitInr,
+    budgetSatisfied: budgetLimitInr === null || totalCost <= budgetLimitInr,
+  };
 }

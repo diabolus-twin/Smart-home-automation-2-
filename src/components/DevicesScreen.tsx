@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ChevronDown,
   ChevronUp,
+  Wind,
 } from 'lucide-react';
 import {
   Appliance,
@@ -78,6 +79,10 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({
         return Fan;
       case 3:
         return Lightbulb;
+      case 5:
+        return Wind;
+      case 6:
+        return RefreshCw;
       default:
         return Plug;
     }
@@ -112,7 +117,7 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({
               </span>
             </div>
             <h1 className="font-display text-2xl font-bold text-stone-900 dark:text-white">
-              Appliances & 4-Channel Relay Details
+              Appliances & Relay Channel Details (6 Channels)
             </h1>
           </div>
 
@@ -132,7 +137,7 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({
         {/* Hardware Relay Capability Notice */}
         <div className="mt-4 pt-3 border-t border-stone-200/70 dark:border-slate-800 text-xs text-stone-600 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
           <span>
-            Relay hardware provides binary ON/OFF switching (`StrictBool`). Variable PWM dimming or fan speed control is not supported by the 4-channel relay board.
+            Relay hardware provides binary ON/OFF switching (`StrictBool`) across all 6 appliance channels (Room Light, Ceiling Fan, Porch Light, Auxiliary Load, Air Conditioner, Washing Machine).
           </span>
           <span className="font-mono">
             Command TTL: 30s expiry

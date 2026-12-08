@@ -34,7 +34,12 @@ export const ReviewDemoPanel: React.FC<ReviewDemoPanelProps> = ({
   if (!simulator) return null;
 
   const runScenario = async (
-    scenario: 'motion_lighting' | 'temperature_fan' | 'manual_command_ack' | 'offline_or_failed_command',
+    scenario:
+      | 'motion_lighting'
+      | 'temperature_fan'
+      | 'manual_command_ack'
+      | 'offline_or_failed_command'
+      | 'budget_optimization',
     submode?: 'interlock_failure' | 'offline'
   ) => {
     setBusyScenario(scenario + (submode || ''));
@@ -192,19 +197,20 @@ export const ReviewDemoPanel: React.FC<ReviewDemoPanelProps> = ({
 
               <button
                 type="button"
-                onClick={() => onNavigateTab('energy')}
+                disabled={busyScenario !== null}
+                onClick={() => runScenario('budget_optimization')}
                 className="p-3 text-left rounded-lg bg-stone-800/90 hover:bg-stone-800 border border-stone-700 transition-colors cursor-pointer flex flex-col justify-between"
               >
                 <div>
                   <div className="text-xs font-semibold text-teal-400 mb-1">
-                    5. Energy & Baseline State
+                    5. Budget Optimizer Shedding
                   </div>
                   <p className="text-xs text-stone-300 leading-snug">
-                    Inspect PZEM-004T cumulative kWh report & honest missing-baseline state.
+                    Energizes all 6 loads (1706W incl. AC & Washer) & applies strict cap; sheds CH6, CH5, CH4 & CH3.
                   </p>
                 </div>
                 <span className="mt-2.5 text-[11px] font-mono text-stone-400 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-teal-400" /> Open Energy View
+                  <Sparkles className="w-3 h-3 text-teal-400" /> Run Scenario 5
                 </span>
               </button>
             </div>

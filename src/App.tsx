@@ -577,8 +577,10 @@ export default function App() {
               <EnergyScreen
                 device={activeDevice}
                 snapshot={snapshot}
+                automation={automation}
                 preferences={preferences}
                 onUpdateTariff={(t) => updatePreferences({ tariffInr: t })}
+                onSaveAutomation={handleSaveAutomation}
               />
             )}
 

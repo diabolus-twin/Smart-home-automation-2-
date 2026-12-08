@@ -52,11 +52,15 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
   const ch2Fan = appliances.find((a) => a.channel === 2) || appliances[1];
   const ch3Porch = appliances.find((a) => a.channel === 3) || appliances[2];
   const ch4Aux = appliances.find((a) => a.channel === 4) || appliances[3];
+  const ch5Ac = appliances.find((a) => a.channel === 5) || appliances[4];
+  const ch6Washer = appliances.find((a) => a.channel === 6) || appliances[5];
 
   const isLightOn = Boolean(ch1Light?.reported);
   const isFanOn = Boolean(ch2Fan?.reported);
   const isPorchOn = Boolean(ch3Porch?.reported);
   const isAuxOn = Boolean(ch4Aux?.reported);
+  const isAcOn = Boolean(ch5Ac?.reported);
+  const isWasherOn = Boolean(ch6Washer?.reported);
 
   const isLightPending = Boolean(
     ch1Light && (ch1Light.pending_command || (pendingRequests[ch1Light.id] && !pendingRequests[ch1Light.id].error))
@@ -70,6 +74,12 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
   const isAuxPending = Boolean(
     ch4Aux && (ch4Aux.pending_command || (pendingRequests[ch4Aux.id] && !pendingRequests[ch4Aux.id].error))
   );
+  const isAcPending = Boolean(
+    ch5Ac && (ch5Ac.pending_command || (pendingRequests[ch5Ac.id] && !pendingRequests[ch5Ac.id].error))
+  );
+  const isWasherPending = Boolean(
+    ch6Washer && (ch6Washer.pending_command || (pendingRequests[ch6Washer.id] && !pendingRequests[ch6Washer.id].error))
+  );
 
   const motionActive = Boolean(snapshot?.readings.motion ?? simulator?.motion);
   const doorOpen = Boolean(snapshot?.readings.door_open ?? simulator?.door_open);
@@ -79,7 +89,13 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
   const voltageV = snapshot?.energy?.voltage_v ?? 230.0;
   const isControllerOnline = Boolean(device?.online);
 
-  const anyPending = isLightPending || isFanPending || isPorchPending || isAuxPending;
+  const anyPending =
+    isLightPending ||
+    isFanPending ||
+    isPorchPending ||
+    isAuxPending ||
+    isAcPending ||
+    isWasherPending;
 
   return (
     <section
@@ -92,10 +108,10 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-slate-400 mb-0.5">
             <span>Physical Twin · Student 4 & 5 Miniature House Prototype</span>
             <span aria-hidden="true">·</span>
-            <span>Click any appliance or sensor in the house to interact</span>
+            <span>Click any appliance (including AC & Washing Machine) or sensor to interact</span>
           </div>
           <h2 className="font-display text-base font-bold text-stone-900 dark:text-white">
-            Interactive Simulated Miniature House
+            Interactive Simulated Miniature House (6 Appliance Channels)
           </h2>
         </div>
 
@@ -151,7 +167,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           viewBox="0 0 760 410"
           className="w-full h-auto select-none"
           role="img"
-          aria-label="Animated smart home floorplan showing Room Light, spinning Ceiling Fan, Porch Light, Auxiliary Load, PIR Motion radar, swinging MC-38 Door, BME280, PZEM-004T energy meter, and ESP32 controller"
+          aria-label="Animated smart home floorplan showing Room Light, spinning Ceiling Fan, Air Conditioner, Porch Light, Washing Machine, Auxiliary Load, PIR Motion radar, swinging MC-38 Door, BME280, PZEM-004T energy meter, and ESP32 controller"
         >
           <defs>
             {/* Room Light Warm Glow Gradient */}
@@ -175,6 +191,19 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               <stop offset="100%" stopColor="#14B8A6" stopOpacity="0" />
             </radialGradient>
 
+            {/* Air Conditioner Cooling Plume Gradient */}
+            <linearGradient id="acCoolGlow" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#06B6D4" stopOpacity="0.38" />
+              <stop offset="70%" stopColor="#38BDF8" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+            </linearGradient>
+
+            {/* Washing Machine Active Glow */}
+            <radialGradient id="washerGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#0284C7" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#0284C7" stopOpacity="0" />
+            </radialGradient>
+
             {/* Auxiliary Load Warm Aura */}
             <radialGradient id="auxLoadGlow" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stopColor="#10B981" stopOpacity="0.35" />
@@ -193,17 +222,31 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
                 0% { r: 10px; opacity: 0.75; }
                 100% { r: 78px; opacity: 0; }
               }
-              @keyframes subtleFloat {
-                0%, 100% { transform: translateY(0px); }
-                50% { transform: translateY(-3px); }
+              @keyframes acBreezeWave {
+                0% { transform: translateY(0px); opacity: 0.85; }
+                100% { transform: translateY(22px); opacity: 0.1; }
               }
               .fan-spinning {
-                transform-origin: 345px 125px;
+                transform-origin: 274px 125px;
                 animation: spinFanBlades 0.9s linear infinite;
               }
               .fan-pending-spin {
-                transform-origin: 345px 125px;
+                transform-origin: 274px 125px;
                 animation: spinFanBlades 2.8s linear infinite;
+              }
+              .washer-drum-spinning {
+                transform-origin: 678px 198px;
+                animation: spinFanBlades 1.1s linear infinite;
+              }
+              .washer-drum-pending {
+                transform-origin: 678px 198px;
+                animation: spinFanBlades 3.0s linear infinite;
+              }
+              .ac-wave-1 {
+                animation: acBreezeWave 1.4s ease-out infinite;
+              }
+              .ac-wave-2 {
+                animation: acBreezeWave 1.4s ease-out 0.7s infinite;
               }
               .power-trace-active {
                 stroke-dasharray: 6 6;
@@ -243,7 +286,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             strokeWidth="3"
           />
 
-          {/* Exterior Front Porch Zone */}
+          {/* Exterior Front Porch & Utility Zone */}
           <rect
             x="485"
             y="24"
@@ -255,7 +298,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             strokeDasharray="6 4"
           />
 
-          {/* Bottom Hardware & Controller Bus Bay (ESP32 + 4-Ch Relay + PZEM-004T) */}
+          {/* Bottom Hardware & Controller Bus Bay (ESP32 + 6-Ch Relay + PZEM-004T) */}
           <rect
             x="24"
             y="296"
@@ -269,44 +312,18 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           {/* Room Section Labels */}
           <text
             x="42"
-            y="48"
+            y="46"
             className="fill-stone-500 dark:fill-slate-400 text-[11px] font-bold tracking-wider"
           >
             LIVING ROOM PROTOTYPE (INTERIOR)
           </text>
           <text
-            x="505"
-            y="48"
+            x="502"
+            y="46"
             className="fill-stone-500 dark:fill-slate-400 text-[11px] font-bold tracking-wider"
           >
-            FRONT PORCH & ENTRANCE
+            PORCH & LAUNDRY UTILITY BAY
           </text>
-
-          {/* Subtle Living Room Furniture Outline (Sofa & Table for spatial scale) */}
-          <g className="opacity-30 dark:opacity-20 pointer-events-none">
-            <rect
-              x="125"
-              y="198"
-              width="135"
-              height="48"
-              rx="6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              className="text-stone-500"
-            />
-            <rect
-              x="155"
-              y="165"
-              width="75"
-              height="22"
-              rx="4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              className="text-stone-500"
-            />
-          </g>
 
           {/* ============================================================== */}
           {/* 2. ANIMATED ELECTRICAL & SIGNAL TRACES (BOTTOM BAY -> DEVICES) */}
@@ -314,7 +331,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
           {/* Trace to CH1 Room Light */}
           <path
-            d="M 380 296 L 380 272 L 155 272 L 155 155"
+            d="M 304 296 L 304 272 L 145 272 L 145 155"
             fill="none"
             stroke={isLightOn ? '#F59E0B' : '#78716C'}
             strokeWidth={isLightOn ? '2.5' : '1.2'}
@@ -324,7 +341,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
           {/* Trace to CH2 Ceiling Fan */}
           <path
-            d="M 410 296 L 410 264 L 345 264 L 345 165"
+            d="M 338 296 L 338 264 L 274 264 L 274 165"
             fill="none"
             stroke={isFanOn ? '#0D9488' : '#78716C'}
             strokeWidth={isFanOn ? '2.5' : '1.2'}
@@ -334,7 +351,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
           {/* Trace to CH3 Porch Light */}
           <path
-            d="M 440 296 L 440 264 L 610 264 L 610 155"
+            d="M 372 296 L 372 268 L 575 268 L 575 140"
             fill="none"
             stroke={isPorchOn ? '#F59E0B' : '#78716C'}
             strokeWidth={isPorchOn ? '2.5' : '1.2'}
@@ -344,12 +361,32 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
           {/* Trace to CH4 Auxiliary Load */}
           <path
-            d="M 465 296 L 465 250 L 385 250 L 385 235"
+            d="M 406 296 L 406 250 L 385 250 L 385 235"
             fill="none"
             stroke={isAuxOn ? '#10B981' : '#78716C'}
             strokeWidth={isAuxOn ? '2.5' : '1.2'}
             strokeOpacity={isAuxOn ? '0.85' : '0.3'}
             className={isAuxOn ? 'power-trace-active' : ''}
+          />
+
+          {/* Trace to CH5 Air Conditioner */}
+          <path
+            d="M 440 296 L 440 258 L 414 258 L 414 140"
+            fill="none"
+            stroke={isAcOn ? '#06B6D4' : '#78716C'}
+            strokeWidth={isAcOn ? '2.5' : '1.2'}
+            strokeOpacity={isAcOn ? '0.9' : '0.3'}
+            className={isAcOn ? 'power-trace-active' : ''}
+          />
+
+          {/* Trace to CH6 Washing Machine */}
+          <path
+            d="M 474 296 L 474 274 L 678 274 L 678 250"
+            fill="none"
+            stroke={isWasherOn ? '#0284C7' : '#78716C'}
+            strokeWidth={isWasherOn ? '2.5' : '1.2'}
+            strokeOpacity={isWasherOn ? '0.9' : '0.3'}
+            className={isWasherOn ? 'power-trace-active' : ''}
           />
 
           {/* ============================================================== */}
@@ -358,9 +395,9 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
           {isLightOn && (
             <circle
-              cx="155"
+              cx="145"
               cy="125"
-              r="95"
+              r="85"
               fill="url(#roomLightGlow)"
               className="pointer-events-none"
             />
@@ -384,23 +421,23 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             {/* Light Rays when ON */}
             {isLightOn && (
               <g stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" opacity="0.85">
-                <line x1="155" y1="74" x2="155" y2="63" />
-                <line x1="155" y1="176" x2="155" y2="187" />
-                <line x1="104" y1="125" x2="93" y2="125" />
-                <line x1="206" y1="125" x2="217" y2="125" />
-                <line x1="119" y1="89" x2="111" y2="81" />
-                <line x1="191" y1="89" x2="199" y2="81" />
-                <line x1="119" y1="161" x2="111" y2="169" />
-                <line x1="191" y1="161" x2="199" y2="169" />
+                <line x1="145" y1="77" x2="145" y2="67" />
+                <line x1="145" y1="173" x2="145" y2="183" />
+                <line x1="97" y1="125" x2="87" y2="125" />
+                <line x1="193" y1="125" x2="203" y2="125" />
+                <line x1="111" y1="91" x2="103" y2="83" />
+                <line x1="179" y1="91" x2="187" y2="83" />
+                <line x1="111" y1="159" x2="103" y2="167" />
+                <line x1="179" y1="159" x2="187" y2="167" />
               </g>
             )}
 
             {/* Pending Command Ring */}
             {isLightPending && (
               <circle
-                cx="155"
+                cx="145"
                 cy="125"
-                r="44"
+                r="41"
                 fill="none"
                 stroke="#D97706"
                 strokeWidth="2.5"
@@ -411,9 +448,9 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
             {/* Outer Fixture Housing */}
             <circle
-              cx="155"
+              cx="145"
               cy="125"
-              r="36"
+              r="33"
               fill={isLightOn ? '#FEF3C7' : '#F5F5F4'}
               stroke={isLightPending ? '#D97706' : isLightOn ? '#F59E0B' : '#A8A29E'}
               strokeWidth="2.5"
@@ -421,15 +458,15 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
             {/* Inner Bulb Core */}
             <circle
-              cx="155"
+              cx="145"
               cy="125"
-              r="18"
+              r="16"
               fill={isLightOn ? '#F59E0B' : '#D6D3D1'}
             />
 
             {/* Bulb Filament Icon */}
             <path
-              d="M 150 128 L 150 121 C 150 117 160 117 160 121 L 160 128 M 151 132 L 159 132"
+              d="M 140 128 L 140 121 C 140 117 150 117 150 121 L 150 128 M 141 132 L 149 132"
               fill="none"
               stroke={isLightOn ? '#FFFFFF' : '#57534E'}
               strokeWidth="2"
@@ -438,16 +475,16 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
             {/* Label Plaque */}
             <rect
-              x="98"
+              x="92"
               y="170"
-              width="114"
+              width="106"
               height="34"
               rx="6"
               className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
               strokeWidth="1.2"
             />
             <text
-              x="155"
+              x="145"
               y="184"
               textAnchor="middle"
               className="fill-stone-900 dark:fill-white text-[10px] font-bold"
@@ -455,10 +492,10 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
               CH1 · {ch1Light?.name || 'Room Light'}
             </text>
             <text
-              x="155"
+              x="145"
               y="197"
               textAnchor="middle"
-              className={`text-[10px] font-mono font-bold ${
+              className={`text-[9.5px] font-mono font-bold ${
                 isLightPending
                   ? 'fill-amber-600'
                   : isLightOn
@@ -476,9 +513,9 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
           {isFanOn && (
             <circle
-              cx="345"
+              cx="274"
               cy="125"
-              r="88"
+              r="76"
               fill="url(#fanAirflowGlow)"
               className="pointer-events-none"
             />
@@ -501,9 +538,9 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           >
             {/* Outer Airflow Ring */}
             <circle
-              cx="345"
+              cx="274"
               cy="125"
-              r="46"
+              r="42"
               fill="none"
               stroke={isFanPending ? '#D97706' : isFanOn ? '#0D9488' : '#D6D3D1'}
               strokeWidth={isFanOn || isFanPending ? '2' : '1.5'}
@@ -515,53 +552,53 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             <g className={isFanOn ? 'fan-spinning' : isFanPending ? 'fan-pending-spin' : ''}>
               {/* Top Blade */}
               <rect
-                x="338"
-                y="82"
-                width="14"
-                height="34"
-                rx="7"
+                x="268"
+                y="86"
+                width="12"
+                height="31"
+                rx="6"
                 fill={isFanOn ? '#0D9488' : '#A8A29E'}
               />
               {/* Bottom Blade */}
               <rect
-                x="338"
-                y="134"
-                width="14"
-                height="34"
-                rx="7"
+                x="268"
+                y="133"
+                width="12"
+                height="31"
+                rx="6"
                 fill={isFanOn ? '#0D9488' : '#A8A29E'}
               />
               {/* Left Blade */}
               <rect
-                x="302"
-                y="118"
-                width="34"
-                height="14"
-                rx="7"
+                x="235"
+                y="119"
+                width="31"
+                height="12"
+                rx="6"
                 fill={isFanOn ? '#0F766E' : '#A8A29E'}
               />
               {/* Right Blade */}
               <rect
-                x="354"
-                y="118"
-                width="34"
-                height="14"
-                rx="7"
+                x="282"
+                y="119"
+                width="31"
+                height="12"
+                rx="6"
                 fill={isFanOn ? '#0F766E' : '#A8A29E'}
               />
             </g>
 
             {/* Center Motor Hub */}
             <circle
-              cx="345"
+              cx="274"
               cy="125"
-              r="13"
+              r="12"
               fill={isFanOn ? '#115E59' : '#57534E'}
               stroke="#FFFFFF"
               strokeWidth="2"
             />
             <circle
-              cx="345"
+              cx="274"
               cy="125"
               r="4"
               fill={isFanOn ? '#5EEAD4' : '#D6D3D1'}
@@ -569,27 +606,27 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
             {/* Label Plaque */}
             <rect
-              x="288"
-              y="175"
-              width="114"
+              x="221"
+              y="170"
+              width="106"
               height="34"
               rx="6"
               className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
               strokeWidth="1.2"
             />
             <text
-              x="345"
-              y="189"
+              x="274"
+              y="184"
               textAnchor="middle"
               className="fill-stone-900 dark:fill-white text-[10px] font-bold"
             >
               CH2 · {ch2Fan?.name || 'Ceiling Fan'}
             </text>
             <text
-              x="345"
-              y="202"
+              x="274"
+              y="197"
               textAnchor="middle"
-              className={`text-[10px] font-mono font-bold ${
+              className={`text-[9.5px] font-mono font-bold ${
                 isFanPending
                   ? 'fill-amber-600'
                   : isFanOn
@@ -602,14 +639,159 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           </g>
 
           {/* ============================================================== */}
-          {/* 5. CHANNEL 3: PORCH LIGHT (INTERACTIVE EXTERIOR LANTERN)       */}
+          {/* 5. CHANNEL 5: AIR CONDITIONER (SPLIT WALL UNIT + COOL BREEZE)  */}
+          {/* ============================================================== */}
+
+          {isAcOn && (
+            <rect
+              x="358"
+              y="98"
+              width="112"
+              height="68"
+              rx="8"
+              fill="url(#acCoolGlow)"
+              className="pointer-events-none"
+            />
+          )}
+
+          <g
+            onClick={() => ch5Ac && !isAcPending && onToggleAppliance(ch5Ac, !isAcOn)}
+            className="cursor-pointer group"
+            role="button"
+            tabIndex={0}
+            aria-label={`Channel 5 ${ch5Ac?.name || 'Air Conditioner'}: ${
+              isAcPending ? 'Pending' : isAcOn ? 'ON' : 'OFF'
+            }. Click to toggle.`}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && ch5Ac && !isAcPending) {
+                e.preventDefault();
+                onToggleAppliance(ch5Ac, !isAcOn);
+              }
+            }}
+          >
+            {/* Split AC Wall Chassis */}
+            <rect
+              x="356"
+              y="56"
+              width="116"
+              height="44"
+              rx="8"
+              fill={isAcOn ? '#ECFEFF' : '#F5F5F4'}
+              stroke={isAcPending ? '#D97706' : isAcOn ? '#0891B2' : '#A8A29E'}
+              strokeWidth="2.2"
+            />
+            {/* Front Louver Vent Grill */}
+            <line
+              x1="366"
+              y1="86"
+              x2="462"
+              y2="86"
+              stroke={isAcOn ? '#0891B2' : '#A8A29E'}
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <line
+              x1="370"
+              y1="92"
+              x2="458"
+              y2="92"
+              stroke={isAcOn ? '#06B6D4' : '#D6D3D1'}
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            {/* Digital Setpoint LED Display on AC */}
+            <rect
+              x="434"
+              y="63"
+              width="30"
+              height="15"
+              rx="3"
+              fill={isAcOn ? '#083344' : '#44403C'}
+            />
+            <text
+              x="449"
+              y="74"
+              textAnchor="middle"
+              className={`text-[8.5px] font-mono font-bold ${
+                isAcOn ? 'fill-cyan-300' : 'fill-stone-400'
+              }`}
+            >
+              {isAcOn ? '22°C' : 'OFF'}
+            </text>
+            <text
+              x="395"
+              y="74"
+              textAnchor="middle"
+              className="fill-stone-700 text-[9px] font-mono font-bold"
+            >
+              INVERTER AC
+            </text>
+
+            {/* Animated Cool Breeze Waves when AC is ON */}
+            {isAcOn && (
+              <g stroke="#06B6D4" strokeWidth="2" fill="none" strokeLinecap="round">
+                <path
+                  d="M 372 108 Q 382 115 392 108 T 412 108"
+                  className="ac-wave-1"
+                />
+                <path
+                  d="M 416 108 Q 426 115 436 108 T 456 108"
+                  className="ac-wave-1"
+                />
+                <path
+                  d="M 376 118 Q 386 125 396 118 T 416 118"
+                  className="ac-wave-2"
+                />
+                <path
+                  d="M 420 118 Q 430 125 440 118 T 460 118"
+                  className="ac-wave-2"
+                />
+              </g>
+            )}
+
+            {/* Label Plaque */}
+            <rect
+              x="356"
+              y="142"
+              width="116"
+              height="34"
+              rx="6"
+              className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
+              strokeWidth="1.2"
+            />
+            <text
+              x="414"
+              y="156"
+              textAnchor="middle"
+              className="fill-stone-900 dark:fill-white text-[10px] font-bold"
+            >
+              CH5 · {ch5Ac?.name || 'Air Conditioner'}
+            </text>
+            <text
+              x="414"
+              y="169"
+              textAnchor="middle"
+              className={`text-[9.5px] font-mono font-bold ${
+                isAcPending
+                  ? 'fill-amber-600'
+                  : isAcOn
+                    ? 'fill-cyan-700 dark:fill-cyan-400'
+                    : 'fill-stone-500'
+              }`}
+            >
+              {isAcPending ? 'PENDING ACK...' : isAcOn ? 'COOLING (1100W)' : 'STANDBY (0W)'}
+            </text>
+          </g>
+
+          {/* ============================================================== */}
+          {/* 6. CHANNEL 3: PORCH LIGHT (INTERACTIVE EXTERIOR LANTERN)       */}
           {/* ============================================================== */}
 
           {isPorchOn && (
             <circle
-              cx="610"
-              cy="125"
-              r="90"
+              cx="565"
+              cy="102"
+              r="72"
               fill="url(#porchLightGlow)"
               className="pointer-events-none"
             />
@@ -632,19 +814,19 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           >
             {isPorchOn && (
               <g stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" opacity="0.8">
-                <line x1="610" y1="76" x2="610" y2="66" />
-                <line x1="561" y1="125" x2="551" y2="125" />
-                <line x1="659" y1="125" x2="669" y2="125" />
-                <line x1="576" y1="91" x2="568" y2="83" />
-                <line x1="644" y1="91" x2="652" y2="83" />
+                <line x1="565" y1="60" x2="565" y2="52" />
+                <line x1="523" y1="102" x2="515" y2="102" />
+                <line x1="607" y1="102" x2="615" y2="102" />
+                <line x1="535" y1="73" x2="528" y2="66" />
+                <line x1="595" y1="73" x2="602" y2="66" />
               </g>
             )}
 
             {isPorchPending && (
               <circle
-                cx="610"
-                cy="125"
-                r="42"
+                cx="565"
+                cy="102"
+                r="36"
                 fill="none"
                 stroke="#D97706"
                 strokeWidth="2.5"
@@ -654,42 +836,42 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             )}
 
             <circle
-              cx="610"
-              cy="125"
-              r="32"
+              cx="565"
+              cy="102"
+              r="27"
               fill={isPorchOn ? '#FEF3C7' : '#F5F5F4'}
               stroke={isPorchPending ? '#D97706' : isPorchOn ? '#F59E0B' : '#A8A29E'}
               strokeWidth="2.5"
             />
             <circle
-              cx="610"
-              cy="125"
-              r="15"
+              cx="565"
+              cy="102"
+              r="13"
               fill={isPorchOn ? '#F59E0B' : '#D6D3D1'}
             />
 
             <rect
-              x="553"
-              y="170"
-              width="114"
+              x="511"
+              y="138"
+              width="108"
               height="34"
               rx="6"
               className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
               strokeWidth="1.2"
             />
             <text
-              x="610"
-              y="184"
+              x="565"
+              y="152"
               textAnchor="middle"
               className="fill-stone-900 dark:fill-white text-[10px] font-bold"
             >
               CH3 · {ch3Porch?.name || 'Porch Light'}
             </text>
             <text
-              x="610"
-              y="197"
+              x="565"
+              y="165"
               textAnchor="middle"
-              className={`text-[10px] font-mono font-bold ${
+              className={`text-[9.5px] font-mono font-bold ${
                 isPorchPending
                   ? 'fill-amber-600'
                   : isPorchOn
@@ -702,7 +884,159 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           </g>
 
           {/* ============================================================== */}
-          {/* 6. CHANNEL 4: AUXILIARY LOAD SOCKET (INTERACTIVE + ACTIVE WAVE) */}
+          {/* 7. CHANNEL 6: WASHING MACHINE (SPINNING DRUM IN LAUNDRY BAY)   */}
+          {/* ============================================================== */}
+
+          {isWasherOn && (
+            <circle
+              cx="678"
+              cy="198"
+              r="56"
+              fill="url(#washerGlow)"
+              className="pointer-events-none"
+            />
+          )}
+
+          <g
+            onClick={() => ch6Washer && !isWasherPending && onToggleAppliance(ch6Washer, !isWasherOn)}
+            className="cursor-pointer group"
+            role="button"
+            tabIndex={0}
+            aria-label={`Channel 6 ${ch6Washer?.name || 'Washing Machine'}: ${
+              isWasherPending ? 'Pending' : isWasherOn ? 'ON' : 'OFF'
+            }. Click to toggle.`}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && ch6Washer && !isWasherPending) {
+                e.preventDefault();
+                onToggleAppliance(ch6Washer, !isWasherOn);
+              }
+            }}
+          >
+            {/* Front-Load Washer Cabinet */}
+            <rect
+              x="634"
+              y="148"
+              width="88"
+              height="86"
+              rx="8"
+              fill={isWasherOn ? '#EFF6FF' : '#FFFFFF'}
+              stroke={isWasherPending ? '#D97706' : isWasherOn ? '#0284C7' : '#A8A29E'}
+              strokeWidth="2.2"
+            />
+            {/* Top Control Panel Strip */}
+            <line
+              x1="636"
+              y1="166"
+              x2="720"
+              y2="166"
+              stroke={isWasherOn ? '#93C5FD' : '#E7E5E4'}
+              strokeWidth="1.5"
+            />
+            <rect
+              x="642"
+              y="153"
+              width="24"
+              height="8"
+              rx="2"
+              fill={isWasherOn ? '#0284C7' : '#D6D3D1'}
+            />
+            <circle
+              cx="708"
+              cy="157"
+              r="4.5"
+              fill={isWasherOn ? '#0284C7' : '#A8A29E'}
+            />
+
+            {/* Outer Porthole Door Ring */}
+            <circle
+              cx="678"
+              cy="198"
+              r="24"
+              fill={isWasherOn ? '#DBEAFE' : '#F5F5F4'}
+              stroke={isWasherOn ? '#0284C7' : '#78716C'}
+              strokeWidth="2.5"
+            />
+
+            {/* Spinning Laundry Drum & Agitator Paddles */}
+            <g className={isWasherOn ? 'washer-drum-spinning' : isWasherPending ? 'washer-drum-pending' : ''}>
+              <circle
+                cx="678"
+                cy="198"
+                r="17"
+                fill="none"
+                stroke={isWasherOn ? '#0369A1' : '#A8A29E'}
+                strokeWidth="1.5"
+                strokeDasharray="5 3"
+              />
+              {/* Water / Suds Swirl Wave */}
+              <path
+                d="M 663 198 Q 670 190 678 198 T 693 198 A 15 15 0 0 1 663 198 Z"
+                fill={isWasherOn ? '#38BDF8' : '#E7E5E4'}
+                fillOpacity={isWasherOn ? '0.75' : '0.45'}
+              />
+              {/* 3 Drum Agitator Spokes */}
+              <line
+                x1="678"
+                y1="181"
+                x2="678"
+                y2="189"
+                stroke={isWasherOn ? '#0284C7' : '#78716C'}
+                strokeWidth="2"
+              />
+              <line
+                x1="663"
+                y1="206"
+                x2="670"
+                y2="202"
+                stroke={isWasherOn ? '#0284C7' : '#78716C'}
+                strokeWidth="2"
+              />
+              <line
+                x1="693"
+                y1="206"
+                x2="686"
+                y2="202"
+                stroke={isWasherOn ? '#0284C7' : '#78716C'}
+                strokeWidth="2"
+              />
+            </g>
+
+            {/* Label Plaque */}
+            <rect
+              x="625"
+              y="240"
+              width="106"
+              height="34"
+              rx="6"
+              className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
+              strokeWidth="1.2"
+            />
+            <text
+              x="678"
+              y="254"
+              textAnchor="middle"
+              className="fill-stone-900 dark:fill-white text-[10px] font-bold"
+            >
+              CH6 · {ch6Washer?.name || 'Washing Machine'}
+            </text>
+            <text
+              x="678"
+              y="267"
+              textAnchor="middle"
+              className={`text-[9.5px] font-mono font-bold ${
+                isWasherPending
+                  ? 'fill-amber-600'
+                  : isWasherOn
+                    ? 'fill-sky-700 dark:fill-sky-400'
+                    : 'fill-stone-500'
+              }`}
+            >
+              {isWasherPending ? 'PENDING ACK...' : isWasherOn ? 'WASHING (500W)' : 'IDLE (0W)'}
+            </text>
+          </g>
+
+          {/* ============================================================== */}
+          {/* 8. CHANNEL 4: AUXILIARY LOAD SOCKET (INTERACTIVE + ACTIVE WAVE) */}
           {/* ============================================================== */}
 
           {isAuxOn && (
@@ -774,7 +1108,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           </g>
 
           {/* ============================================================== */}
-          {/* 7. PIR MOTION SENSOR (RADAR WAVES) & BME280 ENVIRONMENT NODE   */}
+          {/* 9. PIR MOTION SENSOR (RADAR WAVES) & BME280 ENVIRONMENT NODE   */}
           {/* ============================================================== */}
 
           {/* PIR Radar Waves when motion is detected */}
@@ -875,7 +1209,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           </g>
 
           {/* ============================================================== */}
-          {/* 8. MC-38 MAGNETIC DOOR CONTACT & SWINGING DOOR LEAF            */}
+          {/* 10. MC-38 MAGNETIC DOOR CONTACT & SWINGING DOOR LEAF           */}
           {/* ============================================================== */}
 
           <g
@@ -937,55 +1271,55 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
 
             {/* MC-38 Status Badge */}
             <rect
-              x="500"
-              y="220"
-              width="126"
-              height="38"
+              x="498"
+              y="222"
+              width="120"
+              height="36"
               rx="6"
               className="fill-white/95 dark:fill-slate-900/95 stroke-stone-300 dark:stroke-slate-700"
               strokeWidth="1.2"
             />
             <text
-              x="563"
-              y="235"
+              x="558"
+              y="236"
               textAnchor="middle"
-              className="fill-stone-900 dark:fill-white text-[10px] font-bold"
+              className="fill-stone-900 dark:fill-white text-[9.5px] font-bold"
             >
               MC-38 Reed Contact
             </text>
             <text
-              x="563"
+              x="558"
               y="249"
               textAnchor="middle"
-              className={`text-[10px] font-mono font-bold ${
+              className={`text-[9px] font-mono font-bold ${
                 doorOpen ? 'fill-amber-600 dark:fill-amber-400' : 'fill-teal-700 dark:fill-teal-400'
               }`}
             >
-              {doorOpen ? 'OPEN (MAGNET SEPARATED)' : 'CLOSED (CONTACT SEALED)'}
+              {doorOpen ? 'OPEN (SEPARATED)' : 'CLOSED (SEALED)'}
             </text>
           </g>
 
           {/* ============================================================== */}
-          {/* 9. HARDWARE BUS BAY: ESP32-WROOM-32, 4-CH RELAY, PZEM-004T     */}
+          {/* 11. HARDWARE BUS BAY: ESP32-WROOM-32, 6-CH RELAY, PZEM-004T    */}
           {/* ============================================================== */}
 
           {/* Node A: ESP32-WROOM-32 Microcontroller */}
           <g>
             <rect
-              x="42"
+              x="38"
               y="310"
-              width="210"
+              width="206"
               height="64"
               rx="8"
               fill="#1C1917"
               stroke={isControllerOnline ? '#14B8A6' : '#EF4444'}
               strokeWidth="1.8"
             />
-            <text x="56" y="330" className="fill-white text-[11px] font-mono font-bold">
+            <text x="52" y="330" className="fill-white text-[11px] font-mono font-bold">
               ESP32-WROOM-32 CONTROLLER
             </text>
             <text
-              x="56"
+              x="52"
               y="346"
               className={`text-[10px] font-mono ${
                 isControllerOnline ? 'fill-teal-400' : 'fill-red-400'
@@ -993,16 +1327,16 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             >
               HTTP Poll: {isControllerOnline ? 'ONLINE (2s Heartbeat)' : 'OFFLINE (>30s Timeout)'}
             </text>
-            <text x="56" y="362" className="fill-stone-400 text-[9px] font-mono">
+            <text x="52" y="362" className="fill-stone-400 text-[9px] font-mono">
               Mode: {(automation?.mode || 'manual').toUpperCase()} · Adapter: {automation?.adapter || 'mock'}
             </text>
           </g>
 
-          {/* Animated Bus Trace: ESP32 -> 4-Ch Relay Module */}
+          {/* Animated Bus Trace: ESP32 -> 6-Ch Relay Module */}
           <line
-            x1="252"
+            x1="244"
             y1="342"
-            x2="296"
+            x2="274"
             y2="342"
             stroke={anyPending ? '#F59E0B' : '#14B8A6'}
             strokeWidth="2.5"
@@ -1010,34 +1344,36 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             className={isControllerOnline ? 'power-trace-active' : ''}
           />
 
-          {/* Node B: 4-Channel Optocoupler Relay Board */}
+          {/* Node B: 6-Channel Optocoupler Relay Board */}
           <g>
             <rect
-              x="296"
+              x="274"
               y="310"
-              width="205"
+              width="244"
               height="64"
               rx="8"
               fill="#1C1917"
               stroke="#57534E"
               strokeWidth="1.5"
             />
-            <text x="310" y="328" className="fill-white text-[10px] font-mono font-bold">
-              4-CHANNEL RELAY MODULE
+            <text x="288" y="328" className="fill-white text-[10px] font-mono font-bold">
+              6-CHANNEL RELAY MODULE (IN1–IN6)
             </text>
 
-            {/* 4 Relay LED Indicators */}
+            {/* 6 Relay LED Indicators */}
             {[
-              { ch: 1, on: isLightOn, pending: isLightPending, x: 314 },
-              { ch: 2, on: isFanOn, pending: isFanPending, x: 360 },
-              { ch: 3, on: isPorchOn, pending: isPorchPending, x: 406 },
-              { ch: 4, on: isAuxOn, pending: isAuxPending, x: 452 },
+              { ch: 1, on: isLightOn, pending: isLightPending, x: 286 },
+              { ch: 2, on: isFanOn, pending: isFanPending, x: 324 },
+              { ch: 3, on: isPorchOn, pending: isPorchPending, x: 362 },
+              { ch: 4, on: isAuxOn, pending: isAuxPending, x: 400 },
+              { ch: 5, on: isAcOn, pending: isAcPending, x: 438 },
+              { ch: 6, on: isWasherOn, pending: isWasherPending, x: 476 },
             ].map((r) => (
               <g key={r.ch}>
                 <rect
                   x={r.x}
                   y="336"
-                  width="36"
+                  width="32"
                   height="28"
                   rx="4"
                   fill={r.pending ? '#78350F' : r.on ? '#115E59' : '#292524'}
@@ -1045,7 +1381,7 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
                   strokeWidth="1.2"
                 />
                 <text
-                  x={r.x + 18}
+                  x={r.x + 16}
                   y="349"
                   textAnchor="middle"
                   className="fill-stone-300 text-[8px] font-mono"
@@ -1053,10 +1389,10 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
                   IN{r.ch}
                 </text>
                 <text
-                  x={r.x + 18}
+                  x={r.x + 16}
                   y="360"
                   textAnchor="middle"
-                  className={`text-[9px] font-mono font-bold ${
+                  className={`text-[8.5px] font-mono font-bold ${
                     r.pending ? 'fill-amber-400' : r.on ? 'fill-teal-300' : 'fill-stone-500'
                   }`}
                 >
@@ -1066,11 +1402,11 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
             ))}
           </g>
 
-          {/* Animated AC Mains Trace: PZEM-004T -> 4-Ch Relay */}
+          {/* Animated AC Mains Trace: PZEM-004T -> 6-Ch Relay */}
           <line
-            x1="501"
+            x1="518"
             y1="342"
-            x2="540"
+            x2="544"
             y2="342"
             stroke={powerW > 0 ? '#F59E0B' : '#57534E'}
             strokeWidth="2.5"
@@ -1081,22 +1417,22 @@ export const SimulatedHouseView: React.FC<SimulatedHouseViewProps> = ({
           {/* Node C: PZEM-004T AC Energy Meter */}
           <g>
             <rect
-              x="540"
+              x="544"
               y="310"
-              width="180"
+              width="178"
               height="64"
               rx="8"
               fill="#1C1917"
               stroke="#0D9488"
               strokeWidth="1.5"
             />
-            <text x="554" y="328" className="fill-teal-400 text-[10px] font-mono font-bold">
+            <text x="556" y="328" className="fill-teal-400 text-[10px] font-mono font-bold">
               PZEM-004T AC ENERGY METER
             </text>
-            <text x="554" y="346" className="fill-white text-[12px] font-mono font-bold">
+            <text x="556" y="346" className="fill-white text-[12px] font-mono font-bold">
               {formatNumber(powerW, 1, 'W')} · {formatNumber(voltageV, 1, 'V')}
             </text>
-            <text x="554" y="362" className="fill-stone-400 text-[9px] font-mono">
+            <text x="556" y="362" className="fill-stone-400 text-[9px] font-mono">
               Total: {formatNumber(snapshot?.energy?.energy_kwh ?? simulator?.energy_kwh, 4, 'kWh')}
             </text>
           </g>

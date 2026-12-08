@@ -264,7 +264,12 @@ export class SmartHomeAPI {
   }
 
   triggerScenario(
-    scenario: 'motion_lighting' | 'temperature_fan' | 'manual_command_ack' | 'offline_or_failed_command',
+    scenario:
+      | 'motion_lighting'
+      | 'temperature_fan'
+      | 'manual_command_ack'
+      | 'offline_or_failed_command'
+      | 'budget_optimization',
     submode?: 'interlock_failure' | 'offline'
   ): Promise<{ scenario: string; message: string; command?: Command }> {
     return this.request('/api/simulator/scenario', {
